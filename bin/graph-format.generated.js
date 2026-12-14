@@ -68,7 +68,7 @@ export const PortableEdgeRefSchema = z.object({
     to: z.string().min(1),
     weight: z.number().optional(),
     note: z.string().optional(),
-    properties: z.record(z.unknown()).optional(),
+    properties: z.record(z.string(), z.unknown()).optional(),
 });
 export const PortableNodeSchema = z.object({
     key: z
@@ -84,7 +84,7 @@ export const PortableNodeSchema = z.object({
     domain: z.string().optional(),
     assignee: z.string().optional(),
     archived: z.boolean().optional(),
-    properties: z.record(z.unknown()).optional(),
+    properties: z.record(z.string(), z.unknown()).optional(),
     edges: z.array(PortableEdgeRefSchema).optional(),
 });
 export const PortableGraphMetaSchema = z.object({

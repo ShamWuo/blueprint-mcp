@@ -8,10 +8,12 @@ import { fileURLToPath } from "node:url";
 import {
   connectFolder,
   disconnectFolder,
+  initLocalBpwWorkspace,
   listConnectedFolders,
   resolveFolderConnection,
   scanFolderFiles,
   syncFolderToWorkspace,
+  syncLocalBpwWorkspace,
 } from "../../bin/folder-bridge.js";
 
 const PROXY_BIN = fileURLToPath(new URL("../../bin/blueprint-nexus-mcp.js", import.meta.url));
@@ -94,6 +96,82 @@ describe("folder-bridge", () => {
     expect(skipped.some((s: { reason: string }) => s.reason === "exceeds_max_size")).toBe(true);
     expect(skipped.some((s: { reason: string }) => s.reason === "binary_file")).toBe(true);
     expect(skipped.some((s: { reason: string }) => s.reason === "outside_root")).toBe(true);
+  });
+
+  it("initializes and bidirectionally syncs bpw/ alongside an existing local project without touching project files", async () => {
+    // Existing host project files
+    fs.writeFileSync(path.join(projectDir, "package.json"), '{"name":"host-project"}\n');
+    fs.mkdirSync(path.join(projectDir, "src"), { recursive: true });
+    fs.writeFileSync(path.join(projectDir, "src", "app.ts"), "export const app = true;\n");
+
+    const wsId = "33333333-3333-4333-8333-333333333333";
+    const initialFiles = {
+      "bpw/bpw.json": JSON.stringify({ name: "my-ws", entry: "bpw/shell/Workspace.tsx" }, null, 2) + "\n",
+      "bpw/shell/Workspace.tsx": "export default function Workspace() { return null; }\n",
+    };
+    const initialGraphFiles = {
+      "bpw/knowledge-graph/graph.yaml": "bkn_version: 1\nworkspace: My WS\n",
+      "bpw/knowledge-graph/nodes/goal.yaml": "key: goal\nlabel: Goal\nname: Ship v1\n",
+    };
+
+    const init = await initLocalBpwWorkspace({
+      folderPath: projectDir,
+      workspaceId: wsId,
+      files: initialFiles,
+      graphFiles: initialGraphFiles,
+    });
+
+    expect(init.success).toBe(true);
+    expect(init.written_count).toBe(4);
+    expect(fs.readFileSync(path.join(projectDir, "package.json"), "utf8")).toContain("host-project");
+    expect(fs.existsSync(path.join(projectDir, "bpw", "bpw.json"))).toBe(true);
+    expect(fs.existsSync(path.join(projectDir, "bpw", "knowledge-graph", "nodes", "goal.yaml"))).toBe(true);
+
+    // Ensure generic folder scanning ignores `bpw/`
+    const scanned = await scanFolderFiles(projectDir);
+    expect(scanned.files.map((f: { path: string }) => f.path)).toEqual(["package.json", "src/app.ts"]);
+
+    // Edit local graph YAML & workspace code on disk, and edit another file online
+    fs.writeFileSync(
+      path.join(projectDir, "bpw", "knowledge-graph", "nodes", "goal.yaml"),
+      "key: goal\nlabel: Goal\nname: Ship v2 locally\n"
+    );
+    fs.writeFileSync(
+      path.join(projectDir, "bpw", "surfaces", "Custom.tsx").replace("/surfaces/Custom.tsx", "/bpw.json"),
+      JSON.stringify({ name: "my-ws-edited", entry: "bpw/shell/Workspace.tsx" }, null, 2) + "\n"
+    );
+
+    const onlineFiles = {
+      ...initialFiles,
+      ...initialGraphFiles,
+      "bpw/shell/Workspace.tsx": "export default function Workspace() { return 'online-v2'; }\n",
+    };
+
+    const pushedCodeCalls: string[][] = [];
+    const pushedGraphCalls: string[][] = [];
+    const syncRes = await syncLocalBpwWorkspace({
+      folderPath: projectDir,
+      workspaceId: wsId,
+      direction: "bidirectional",
+      onlineFiles,
+      writeOnlineFilesFn: async (_codeFiles: Record<string, string>, changed: string[]) => {
+        pushedCodeCalls.push(changed);
+      },
+      syncGraphFilesFn: async (_graphFiles: Record<string, string>, changed: string[]) => {
+        pushedGraphCalls.push(changed);
+      },
+    });
+
+    expect(syncRes.success).toBe(true);
+    expect(syncRes.conflicts).toEqual([]);
+    expect(syncRes.written_local).toEqual(["bpw/shell/Workspace.tsx"]);
+    expect(syncRes.pushed_online).toEqual([
+      "bpw/bpw.json",
+      "bpw/knowledge-graph/nodes/goal.yaml",
+    ]);
+    expect(pushedCodeCalls).toEqual([["bpw/bpw.json"]]);
+    expect(pushedGraphCalls).toEqual([["bpw/knowledge-graph/nodes/goal.yaml"]]);
+    expect(fs.readFileSync(path.join(projectDir, "bpw", "shell", "Workspace.tsx"), "utf8")).toContain("online-v2");
   });
 
   it("performs incremental SHA-256 sync with dry_run and force support", async () => {

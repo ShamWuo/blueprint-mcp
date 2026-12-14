@@ -2,9 +2,9 @@
   "dxt_version": "0.1",
   "name": "Blueprint Nexus",
   "display_name": "Blueprint Nexus",
-  "version": "0.1.0",
+  "version": "0.2.1",
   "icon": "icon.png",
-  "description": "Persistent architectural memory, repo sync, and invariant verification for AI coding agents. Query architectural decisions, sync local codebases, and verify invariants.",
+  "description": "Executable architectural contracts, sub-2ms blast-radius checks, and epistemic ADR memory for parallel coding agents (.bkn + MCP).",
   "author": {
     "name": "Blueprint Nexus"
   },
@@ -23,9 +23,9 @@
     "api_key": {
       "type": "string",
       "title": "Blueprint Nexus API Key",
-      "description": "Your workspace API key (starts with bsc_live_). Get it in Blueprint Nexus → Settings → MCP & API Keys.",
+      "description": "Optional: workspace API key (starts with bsc_live_) for hosted cloud sync at bluesc.org. Leave blank for zero-config local .bkn/ mode.",
       "sensitive": true,
-      "required": true
+      "required": false
     }
   },
   "compatibility": {

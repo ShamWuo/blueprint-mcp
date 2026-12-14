@@ -67,7 +67,85 @@ const TABLES: Record<string, unknown> = {
   agents: [agentRow],
   workspace_docs: { executive_summary: "Summary", technical_spec: "Spec" },
   workspace_tasks: { epics: [], milestones: [] },
+  workspace_pages: [
+    {
+      id: "55555555-5555-4555-8555-555555555555",
+      blueprint_id: WORKSPACE_UUID,
+      title: "Metrics Dashboard",
+      intent_prompt: "Show live workout metrics",
+      render_mode: "html_css",
+      view_kind: "page",
+      code_html: '<main class="ws-view"><h1>Metrics</h1></main>',
+      code_css: ".ws-view { padding: 16px; }",
+      code_js: null,
+      bindings_manifest: { variables: ["pushups"], labels: [], vmFields: [], vmPreviewPorts: [], navTargets: [], mutationTargets: [] },
+      is_official: false,
+      created_at: "2026-01-01T00:00:00.000Z",
+      updated_at: "2026-01-02T00:00:00.000Z",
+    },
+  ],
+  workspace_appearance: [
+    {
+      workspace_id: WORKSPACE_UUID,
+      user_id: "user-1",
+      appearance: {},
+      updated_at: "2026-01-02T00:00:00.000Z",
+    },
+  ],
+  workspace_sidebar_layouts: [
+    {
+      workspace_id: WORKSPACE_UUID,
+      user_id: "user-1",
+      layout_data: { tabs: [{ id: "home", label: "Home", icon: "Home", sectionIds: ["graph"] }] },
+      updated_at: "2026-01-02T00:00:00.000Z",
+    },
+  ],
   profiles: [{ id: "user-1", email: "owner@example.com", display_name: "Owner" }],
+  workspace_source_files: [
+    {
+      workspace_id: WORKSPACE_UUID,
+      path: "package.json",
+      content: JSON.stringify({
+        name: "demo-workspace",
+        version: "0.1.0",
+        entry: "src/Workspace.tsx",
+        dependencies: { "@blueprint-nexus/bkn": "workspace:*" },
+        aliases: {},
+        fonts: [],
+      }),
+      language: "json",
+      updated_at: "2026-01-02T00:00:00.000Z",
+    },
+    {
+      workspace_id: WORKSPACE_UUID,
+      path: "src/Workspace.tsx",
+      content: 'import React from "react";\nexport default function Workspace() { return <div>Demo</div>; }\n',
+      language: "tsx",
+      updated_at: "2026-01-02T00:00:00.000Z",
+    },
+  ],
+  workspace_source_snapshots: [
+    {
+      id: "66666666-6666-4666-8666-666666666666",
+      workspace_id: WORKSPACE_UUID,
+      label: "Initial LKG",
+      author_type: "system",
+      commit_message: "Initial workspace snapshot",
+      files_jsonb: {
+        "package.json": JSON.stringify({
+          name: "demo-workspace",
+          version: "0.1.0",
+          entry: "src/Workspace.tsx",
+          dependencies: {},
+          aliases: {},
+          fonts: [],
+        }),
+        "src/Workspace.tsx": 'import React from "react";\nexport default function Workspace() { return <div>Demo</div>; }\n',
+      },
+      is_lkg: true,
+      created_at: "2026-01-02T00:00:00.000Z",
+    },
+  ],
 };
 
 /**
@@ -162,6 +240,50 @@ const ARGS: Record<string, Record<string, unknown>> = {
   bkn_disconnect_folder: { path: TEMP_FOLDER },
   bkn_list_folders: {},
   bkn_sync_folder: { path: TEMP_FOLDER, workspace_id: WORKSPACE_UUID, dry_run: true },
+  bkn_create_page: {
+    title: "Workout Tracker",
+    html: '<main class="ws-view"><button data-nexus-mutate="var:pushups:increment:10">+10</button></main>',
+    css: ".ws-view { padding: 16px; }",
+    icon: "activity",
+  },
+  bkn_list_pages: {},
+  bkn_update_page: {
+    page_id: "55555555-5555-4555-8555-555555555555",
+    edits: [{ target: "html", find: "Metrics", replace: "Updated Metrics" }],
+  },
+  bkn_delete_page: { page_id: "55555555-5555-4555-8555-555555555555" },
+  bkn_preview_page: {
+    title: "Metrics Preview",
+    html: '<div class="ws-view"><h1>Metrics</h1></div>',
+  },
+  bkn_get_sidebar: {},
+  bkn_set_sidebar: {
+    title: "Engineering Cockpit",
+    add_buttons: [{ label: "Metrics", page: "55555555-5555-4555-8555-555555555555" }],
+  },
+  bkn_check_blast_radius: {
+    target: "Daily push-ups",
+    max_hops: 2,
+  },
+  bkn_workspace_get_repo: {
+    include_compile_check: true,
+  },
+  bkn_workspace_apply_patch: {
+    operations: [
+      {
+        op: "write",
+        path: "src/components/BadgeNote.tsx",
+        content: 'import React from "react";\nexport function BadgeNote() { return <span>OK</span>; }\n',
+      },
+    ],
+    dry_run: true,
+  },
+  bkn_workspace_validate: {},
+  bkn_workspace_packages: { action: "list" },
+  bkn_workspace_list_snapshots: {},
+  bkn_workspace_restore_snapshot: {
+    snapshot_id: "66666666-6666-4666-8666-666666666666",
+  },
 };
 
 const previousEnv = { ...process.env };
@@ -272,6 +394,46 @@ describe("self-hosted behaviour that the hosted endpoint also guarantees", () =>
     expect(subgraphResult.nodes).toHaveLength(1);
     expect(subgraphResult.nodes[0]).not.toHaveProperty("embedding");
     expect(subgraphResult.nodes[0].properties).not.toHaveProperty("embedding");
+  });
+
+  it("rejects unsafe HTML/JS in bkn_create_page and bkn_set_sidebar", async () => {
+    await expect(
+      LOCAL_ADVERTISED_EXECUTORS.bkn_create_page(createFakeSupabase(), {
+        title: "Unsafe Page",
+        html: "<script>alert(1)</script><main>bad</main>",
+      })
+    ).rejects.toThrow(/guardrail/i);
+
+    await expect(
+      LOCAL_ADVERTISED_EXECUTORS.bkn_set_sidebar(createFakeSupabase(), {
+        title: "Unsafe Sidebar",
+        html: '<nav class="ws-sb-shell"><button onclick="alert(1)">Bad</button></nav>',
+      })
+    ).rejects.toThrow(/guardrail/i);
+
+    await expect(
+      LOCAL_ADVERTISED_EXECUTORS.bkn_create_page(createFakeSupabase(), {
+        title: "Unsafe JS Page",
+        html: '<main class="ws-view">ok</main>',
+        js: "fetch('https://evil.example')",
+      })
+    ).rejects.toThrow(/guardrail/i);
+  });
+
+  it("extracts BKN bindings manifest on bkn_create_page and supports bkn_set_sidebar reset", async () => {
+    const page = await LOCAL_ADVERTISED_EXECUTORS.bkn_create_page(createFakeSupabase(), {
+      title: "Push-up Counter",
+      html: '<main class="ws-view"><span data-bkn-bind="var:pushups.value">0</span><button data-nexus-mutate="increment:pushups:5">+5</button></main>',
+      icon: "activity",
+    });
+    expect(page.manifest.variables).toContain("pushups");
+    expect(page.manifest.mutationTargets).toContain("pushups");
+    expect(page.manifest.icon).toBe("activity");
+
+    const reset = await LOCAL_ADVERTISED_EXECUTORS.bkn_set_sidebar(createFakeSupabase(), {
+      reset: true,
+    });
+    expect(reset).toMatchObject({ success: true, is_custom: false, sidebar: null });
   });
 });
 

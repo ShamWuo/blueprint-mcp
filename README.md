@@ -82,7 +82,7 @@ npx -y @blueprint-nexus/mcp-server --key <your-workspace-api-key> --folder . --s
 
 ## Tools
 
-Thirty tools are exposed. This table mirrors the registry the server actually executes
+Forty-four tools are exposed. This table mirrors the registry the server actually executes
 (`src/tools.ts`), which is also what `/mcp.json`, `/.well-known/mcp/server-card.json`, and
 `/openapi.json` publish — a test in this package fails if they drift apart.
 
@@ -126,6 +126,20 @@ set, or the two modes' result shapes drift apart.
 | `bkn_disconnect_folder` | Disconnect a local folder from its Blueprint workspace |
 | `bkn_list_folders` | List local folders connected to Blueprint workspaces |
 | `bkn_sync_folder` | Incrementally sync files from a connected folder into the workspace graph |
+| `bkn_create_page` | Create (or upsert) an interactive HTML+CSS (+ Safe Sandboxed JS) Workspace Page or widget |
+| `bkn_list_pages` | List Workspace Pages and views in the active workspace |
+| `bkn_preview_page` | Render and visually inspect a Workspace Page (DOM geometry audit, runtime diagnostics, and optional PNG screenshot) |
+| `bkn_update_page` | Update an existing Workspace Page by ID or title (HTML/CSS/JS, surgical edits, or AI prompt) |
+| `bkn_delete_page` | Delete a Workspace Page and clean up its mirrored Page node |
+| `bkn_get_sidebar` | Read the active workspace sidebar configuration and available starter templates |
+| `bkn_set_sidebar` | Create, customize, or reset the workspace sidebar (HTML+CSS+JS, templates, buttons, edits, or classic layout) |
+| `bkn_check_blast_radius` | Compute 1–2 hop architectural blast radius (governing Rules, active & superseded Decisions, impacted nodes) with provisional quarantine |
+| `bkn_workspace_get_repo` | Inspect the editable multi-file Workspace OS TypeScript/React codebase, `package.json`, local `@workspace/*` packages, and optional compile status |
+| `bkn_workspace_apply_patch` | Atomically write, patch, or delete Workspace OS files (or run DeepSeek V4.1 Flash AI Architect mode on hosted) with compile gating and snapshot recording |
+| `bkn_workspace_validate` | Compile and statically verify Workspace OS code or pending patches against zero-egress security guardrails, imports, and `package.json` schema |
+| `bkn_workspace_packages` | Inspect and manage `@blueprint-nexus/*` Kernel SDKs, curated zero-egress packages, curated font packs, and local editable `@workspace/*` packages |
+| `bkn_workspace_list_snapshots` | List saved Workspace OS snapshots and Last-Known-Good (LKG) checkpoints for Safe-Mode recovery |
+| `bkn_workspace_restore_snapshot` | Restore a saved Workspace OS snapshot, roll back to the latest Last-Known-Good (LKG) checkpoint, or reset to the Frontier starter repository |
 
 `agent_station` is callable in both modes but deliberately unadvertised (the SDK's
 `client.stationAgent()` is its caller).
@@ -161,7 +175,7 @@ npx -y @blueprint-nexus/mcp-server --local
 
 If you also want to self-host the full Postgres/Supabase backend, set `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` (or `NEXT_PUBLIC_SUPABASE_ANON_KEY`) without a local `.bkn/` directory.
 
-The same 30 tools are served, with the same identity, arguments and result keys, so an
+The same 44 tools are served, with the same identity, arguments and result keys, so an
 agent can switch between `--key` and `--local` without changing its prompts.
 
 Self-hosted mode additionally accepts four **repo-local** tools that read the checkout rather

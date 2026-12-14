@@ -2,8 +2,8 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "org.bluesc/blueprint-nexus-mcp",
   "title": "Blueprint Nexus",
-  "description": "Persistent architectural memory, repo sync, and invariant checks for AI coding agents via MCP.",
-  "version": "0.1.0",
+  "description": "Executable architectural contracts & <2ms blast-radius graph for parallel coding agents via MCP.",
+  "version": "0.2.1",
   "websiteUrl": "https://www.bluesc.org",
   "repository": {
     "url": "https://github.com/ShamWuo/blueprint-mcp",
@@ -35,7 +35,7 @@
     {
       "registryType": "npm",
       "identifier": "@blueprint-nexus/mcp-server",
-      "version": "0.1.0",
+      "version": "0.2.1",
       "transport": {
         "type": "stdio"
       },

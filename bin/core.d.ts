@@ -197,4 +197,166 @@ export function executeIntegration(
   ingested_nodes_count: number;
   message: string;
 }>;
+export function createWorkspacePage(
+  supabase: any,
+  workspaceIdInput?: string,
+  options?: Record<string, any>
+): Promise<{
+  success: boolean;
+  page_id: string;
+  title: string;
+  render_mode: string;
+  view_kind: string;
+  workspace_id: string;
+  manifest: Record<string, any>;
+  message: string;
+}>;
+export function listWorkspacePages(
+  supabase: any,
+  workspaceIdInput?: string,
+  options?: Record<string, any>
+): Promise<{
+  success: boolean;
+  workspace_id: string;
+  pages: any[];
+  count: number;
+}>;
+export function updateWorkspacePage(
+  supabase: any,
+  workspaceIdInput?: string,
+  options?: Record<string, any>
+): Promise<{
+  success: boolean;
+  page_id: string;
+  title: string;
+  render_mode: string;
+  view_kind: string;
+  workspace_id: string;
+  manifest: Record<string, any>;
+  message: string;
+}>;
+export function deleteWorkspacePage(
+  supabase: any,
+  workspaceIdInput?: string,
+  options?: Record<string, any>
+): Promise<{
+  success: boolean;
+  page_id: string | null;
+  title: string | null;
+  workspace_id: string;
+  message: string;
+}>;
+export function getWorkspaceSidebar(
+  supabase: any,
+  workspaceIdInput?: string,
+  options?: Record<string, any>
+): Promise<{
+  success: boolean;
+  workspace_id: string;
+  is_custom: boolean;
+  sidebar: Record<string, any> | null;
+  available_templates: any[];
+  message: string;
+}>;
+export function setWorkspaceSidebar(
+  supabase: any,
+  workspaceIdInput?: string,
+  options?: Record<string, any>
+): Promise<{
+  success: boolean;
+  workspace_id: string;
+  is_custom: boolean;
+  sidebar: Record<string, any> | null;
+  view_id: string | null;
+  message: string;
+}>;
+export function getWorkspaceOsRepo(
+  supabase: any,
+  workspaceIdInput?: string,
+  options?: Record<string, any>
+): Promise<{
+  success: boolean;
+  workspace_id: string;
+  seeded: boolean;
+  entry: string;
+  package_json: Record<string, any>;
+  file_count: number;
+  files: any[];
+}>;
+export function applyWorkspaceOsPatch(
+  supabase: any,
+  workspaceIdInput?: string,
+  options?: Record<string, any>
+): Promise<{
+  success: boolean;
+  workspace_id: string;
+  dry_run: boolean;
+  persisted: boolean;
+  touched_paths: string[];
+  deleted_paths: string[];
+  file_count: number;
+  compiled_ok: boolean;
+  diagnostics: any[];
+  snapshot_id: string | null;
+  message: string;
+}>;
+export function validateWorkspaceOsRepo(
+  supabase: any,
+  workspaceIdInput?: string,
+  options?: Record<string, any>
+): Promise<{
+  success: boolean;
+  workspace_id: string;
+  compiled_ok: boolean;
+  entry_module: string;
+  file_count: number;
+  error_count: number;
+  warning_count: number;
+  diagnostics: any[];
+  packages: any[];
+  fonts: any[];
+  aliases: Record<string, string>;
+  compile_ms: number;
+}>;
+export function manageWorkspaceOsPackages(
+  supabase: any,
+  workspaceIdInput?: string,
+  options?: Record<string, any>
+): Promise<{
+  success: boolean;
+  workspace_id: string;
+  action: string;
+  kernel_packages: any[];
+  local_packages: any[];
+  installed_packages: any[];
+  installed_fonts: any[];
+  catalog: any[];
+  font_catalog: any[];
+  message: string;
+}>;
+export function listWorkspaceOsSnapshots(
+  supabase: any,
+  workspaceIdInput?: string,
+  options?: Record<string, any>
+): Promise<{
+  success: boolean;
+  workspace_id: string;
+  count: number;
+  lkg_snapshot_id: string | null;
+  snapshots: any[];
+}>;
+export function restoreWorkspaceOsSnapshot(
+  supabase: any,
+  workspaceIdInput?: string,
+  options?: Record<string, any>
+): Promise<{
+  success: boolean;
+  workspace_id: string;
+  restored_snapshot_id: string | null;
+  restored_label: string;
+  file_count: number;
+  removed_count: number;
+  compiled_ok: boolean;
+  message: string;
+}>;
 

@@ -4,8 +4,41 @@ import crypto from "crypto";
 import fs from "fs";
 import fsp from "fs/promises";
 import path from "path";
+import vm from "vm";
 import { fileURLToPath } from "url";
 import { LocalBKNStore, toNodeKey } from "./local-store.generated.js";
+import { MCP_LIMITS, clampMcpLimit, computeQueryGraphEdgeLimit } from "./limits.js";
+import {
+  HTML_CSS_LIMITS,
+  STARTER_SIDEBAR_TEMPLATES,
+  applySourceEdits,
+  buildDefaultPageHtml,
+  checkHtmlCssGuardrails,
+  extractViewBindingsManifest,
+  getSidebarTemplateById,
+  injectSidebarCustomButtons,
+  normalizeHeaderActions,
+  normalizeInlineMutateAttributes,
+  sanitizeViewCss,
+  sanitizeViewHtml,
+  sanitizeViewJs,
+} from "./ui-views.js";
+import {
+  WORKSPACE_OS_LIMITS,
+  WORKSPACE_OS_MCP_PREFIX,
+  applyWorkspacePatchOperations,
+  createLocalPackageScaffold,
+  createStarterWorkspaceFiles,
+  inferWorkspaceFileLanguage,
+  isWorkspaceOsMcpPath,
+  listWorkspacePackageInventory,
+  normalizeWorkspacePath,
+  parseWorkspacePackageJson,
+  resolveCuratedFont,
+  resolveCuratedPackage,
+  stripWorkspaceOsPrefix,
+  validateAndAnalyzeWorkspaceRepo,
+} from "./workspace-os.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -131,7 +164,7 @@ export async function resolveWorkspaceId(supabase, preferredWorkspaceId) {
     .from("workspaces")
     .select("id, name, updated_at, created_at")
     .order("updated_at", { ascending: false, nullsFirst: false })
-    .limit(10);
+    .limit(MCP_LIMITS.listWorkspaces.default);
 
   if (error || !data || data.length === 0) {
     throw new Error("No workspaces found in database. Pass workspace_id explicitly.");
@@ -148,7 +181,8 @@ export async function resolveWorkspaceId(supabase, preferredWorkspaceId) {
   );
 }
 
-export async function listWorkspaces(supabase, limit = 10) {
+export async function listWorkspaces(supabase, limit) {
+  const safeLimit = clampMcpLimit(limit, MCP_LIMITS.listWorkspaces);
   const apiKey = process.env.BLUEPRINT_API_KEY || process.env.BSC_API_KEY;
   let boundWsId = process.env.BLUEPRINT_WORKSPACE_ID;
   if (!boundWsId && apiKey) {
@@ -162,7 +196,7 @@ export async function listWorkspaces(supabase, limit = 10) {
     .from("workspaces")
     .select("id, name, description, created_at, updated_at")
     .order("updated_at", { ascending: false, nullsFirst: false })
-    .limit(limit);
+    .limit(safeLimit);
 
   if (error) throw error;
 
@@ -186,7 +220,7 @@ export async function listWorkspaces(supabase, limit = 10) {
 
   // Fetch node counts per workspace
   const results = [];
-  for (const ws of list.slice(0, limit)) {
+  for (const ws of list.slice(0, safeLimit)) {
     const { count } = await supabase
       .from("bkn_nodes")
       .select("uuid", { count: "exact", head: true })
@@ -396,7 +430,7 @@ export async function getWorkspaceContext(supabase, workspaceIdInput, includeDoc
     .select("name, label, description")
     .eq("blueprint_id", workspaceId)
     .order("created_at", { ascending: false, nullsFirst: false })
-    .limit(25);
+    .limit(MCP_LIMITS.getWorkspaceContextNodes.default);
 
   return {
     workspace: workspace ? { name: workspace.name, description: workspace.description } : null,
@@ -521,7 +555,9 @@ function compactEdgeForMcp(edge, nameByUuid = new Map()) {
   };
 }
 
-export async function queryGraph(supabase, workspaceIdInput, query, label, limit = 50, verbose = false) {
+export async function queryGraph(supabase, workspaceIdInput, query, label, limit, verbose = false) {
+  const safeLimit = clampMcpLimit(limit, MCP_LIMITS.queryGraph);
+  const edgeLimit = computeQueryGraphEdgeLimit(safeLimit);
   const workspaceId = await resolveWorkspaceId(supabase, workspaceIdInput);
 
   let q = supabase
@@ -529,7 +565,7 @@ export async function queryGraph(supabase, workspaceIdInput, query, label, limit
     .select(BKN_LEAN_NODE_COLUMNS)
     .eq("blueprint_id", workspaceId)
     .or("is_archived.is.null,is_archived.eq.false")
-    .limit(limit);
+    .limit(safeLimit);
 
   if (label) {
     q = q.ilike("label", label);
@@ -557,7 +593,7 @@ export async function queryGraph(supabase, workspaceIdInput, query, label, limit
         .select(BKN_LEAN_NODE_COLUMNS)
         .eq("blueprint_id", workspaceId)
         .or("is_archived.is.null,is_archived.eq.false")
-        .limit(limit);
+        .limit(safeLimit);
 
       if (label) kwQuery = kwQuery.ilike("label", label);
 
@@ -584,18 +620,29 @@ export async function queryGraph(supabase, workspaceIdInput, query, label, limit
   }
 
   const nodeUuids = (nodes || []).map((n) => n.uuid);
-  // Cap the OR filter at 50 uuids, matching the hosted executor's request size.
-  const edgeNodeUuids = nodeUuids.slice(0, 50);
-  let edges = [];
+  const edges = [];
 
-  if (edgeNodeUuids.length > 0) {
-    const { data: edgeData } = await supabase
-      .from("bkn_edges")
-      .select(verbose ? "*" : "source_uuid, target_uuid, type, source_snippet, properties")
-      .eq("blueprint_id", workspaceId)
-      .or(`source_uuid.in.(${edgeNodeUuids.join(",")}),target_uuid.in.(${edgeNodeUuids.join(",")})`)
-      .limit(100);
-    edges = edgeData || [];
+  if (nodeUuids.length > 0) {
+    const batchSize = MCP_LIMITS.queryGraphEdgeUuidBatchSize;
+    const seenEdgeKeys = new Set();
+    for (let i = 0; i < nodeUuids.length && edges.length < edgeLimit; i += batchSize) {
+      const uuidBatch = nodeUuids.slice(i, i + batchSize);
+      const remaining = edgeLimit - edges.length;
+      const { data: edgeData } = await supabase
+        .from("bkn_edges")
+        .select(verbose ? "*" : "source_uuid, target_uuid, type, source_snippet, properties")
+        .eq("blueprint_id", workspaceId)
+        .or(`source_uuid.in.(${uuidBatch.join(",")}),target_uuid.in.(${uuidBatch.join(",")})`)
+        .limit(remaining);
+      for (const edge of edgeData || []) {
+        const key = `${edge.source_uuid}:${edge.target_uuid}:${edge.type}`;
+        if (!seenEdgeKeys.has(key)) {
+          seenEdgeKeys.add(key);
+          edges.push(edge);
+          if (edges.length >= edgeLimit) break;
+        }
+      }
+    }
   }
 
   const nameByUuid = new Map();
@@ -636,6 +683,148 @@ export async function queryGraph(supabase, workspaceIdInput, query, label, limit
     relationships: outEdges,
     count: outNodes.length,
     relationship_count: outEdges.length
+  };
+}
+
+export async function checkBlastRadius(
+  supabase,
+  workspaceIdInput,
+  target,
+  maxHops = 2,
+  includeProvisional = false
+) {
+  const startedAt = Date.now();
+  const normalizedTarget = String(target || "").trim();
+  if (!normalizedTarget) {
+    throw new Error("target is required for bkn_check_blast_radius");
+  }
+
+  const boundedHops = clampMcpLimit(maxHops, MCP_LIMITS.blastRadiusHops);
+  const workspaceId = await resolveWorkspaceId(supabase, workspaceIdInput);
+
+  const { data: allNodes, error: nodeErr } = await supabase
+    .from("bkn_nodes")
+    .select(BKN_LEAN_NODE_COLUMNS)
+    .eq("blueprint_id", workspaceId)
+    .or("is_archived.is.null,is_archived.eq.false")
+    .limit(2000);
+  if (nodeErr) throw nodeErr;
+
+  const activeNodes = (allNodes || [])
+    .filter((n) => !n.is_archived && !n.properties?.is_archived)
+    .map((n) => stripEmbeddingsFromPayload(n));
+
+  const targetLower = normalizedTarget.toLowerCase();
+  const targetBase = targetLower.split("/").pop() || targetLower;
+  const targetTokens = targetLower
+    .split(/[^a-z0-9_.-]+/)
+    .filter((t) => t.length >= 2);
+
+  const scoreMatch = (node) => {
+    const name = String(node.name || "").toLowerCase();
+    const desc = String(node.description || "").toLowerCase();
+    const srcPath = String(node.properties?.source_path || node.properties?.file_path || "").toLowerCase();
+    if (name === targetLower || srcPath === targetLower) return 10;
+    if (name.includes(targetLower) || srcPath.includes(targetLower)) return 6;
+    if (targetBase.length >= 3 && (name.includes(targetBase) || srcPath.includes(targetBase))) return 4;
+    let tokenHits = 0;
+    for (const tok of targetTokens) {
+      if (name.includes(tok) || srcPath.includes(tok)) tokenHits += 2;
+      else if (desc.includes(tok)) tokenHits += 1;
+    }
+    return tokenHits >= 2 ? tokenHits : 0;
+  };
+
+  const scoredMatches = activeNodes
+    .map((node) => ({ node, score: scoreMatch(node) }))
+    .filter((item) => item.score > 0)
+    .sort((a, b) => b.score - a.score);
+  const topScore = scoredMatches[0]?.score || 0;
+  const matched = (topScore >= 10 ? scoredMatches.filter((item) => item.score >= 10) : scoredMatches)
+    .slice(0, 8)
+    .map((item) => item.node);
+
+  const nodeByUuid = new Map(activeNodes.map((n) => [n.uuid, n]));
+  const visitedDepth = new Map();
+  const frontier = [];
+  for (const m of matched) {
+    visitedDepth.set(m.uuid, 0);
+    frontier.push({ uuid: m.uuid, depth: 0 });
+  }
+
+  let edges = [];
+  if (matched.length > 0) {
+    const { data: edgeData } = await supabase
+      .from("bkn_edges")
+      .select("source_uuid, target_uuid, type, source_snippet, properties")
+      .eq("blueprint_id", workspaceId)
+      .limit(5000);
+    edges = edgeData || [];
+  }
+
+  const adj = new Map();
+  for (const e of edges) {
+    if (!adj.has(e.source_uuid)) adj.set(e.source_uuid, []);
+    if (!adj.has(e.target_uuid)) adj.set(e.target_uuid, []);
+    adj.get(e.source_uuid).push({ peer: e.target_uuid, edge: e });
+    adj.get(e.target_uuid).push({ peer: e.source_uuid, edge: e });
+  }
+
+  let head = 0;
+  while (head < frontier.length) {
+    const { uuid, depth } = frontier[head++];
+    if (depth >= boundedHops) continue;
+    for (const { peer } of adj.get(uuid) || []) {
+      if (!visitedDepth.has(peer) && nodeByUuid.has(peer)) {
+        visitedDepth.set(peer, depth + 1);
+        frontier.push({ uuid: peer, depth: depth + 1 });
+      }
+    }
+  }
+
+  const isProvisional = (n) => Boolean(n?.is_provisional || n?.properties?.is_provisional);
+  const isSuperseded = (n) =>
+    Boolean(n?.properties?.is_superseded || String(n?.status || "").toLowerCase() === "superseded");
+
+  const governingRules = [];
+  const activeDecisions = [];
+  const supersededDecisions = [];
+  const impactedNodes = [];
+  let quarantinedProvisionalCount = 0;
+
+  for (const [uuid, hop] of visitedDepth.entries()) {
+    const node = nodeByUuid.get(uuid);
+    if (!node) continue;
+    const provisional = isProvisional(node);
+    const label = String(node.label || "");
+
+    if (provisional && !includeProvisional && (label === "Rule" || label === "Decision")) {
+      quarantinedProvisionalCount += 1;
+      continue;
+    }
+
+    const compact = { ...compactNodeForMcp(node), hop };
+    if (hop > 0) impactedNodes.push(compact);
+
+    if (label === "Rule") {
+      governingRules.push(compact);
+    } else if (label === "Decision") {
+      if (isSuperseded(node)) supersededDecisions.push(compact);
+      else activeDecisions.push(compact);
+    }
+  }
+
+  return {
+    success: true,
+    target: normalizedTarget,
+    matched_nodes: matched.map(compactNodeForMcp),
+    impacted_nodes: impactedNodes,
+    governing_rules: governingRules,
+    active_decisions: activeDecisions,
+    superseded_decisions: supersededDecisions,
+    quarantined_provisional_count: quarantinedProvisionalCount,
+    hop_count: boundedHops,
+    duration_ms: Date.now() - startedAt,
   };
 }
 
@@ -1002,7 +1191,8 @@ async function resolveNode(supabase, workspaceId, identifier, { required = true 
  * directions of the same edge, and an agent walking the graph needs to see which
  * is which to decide what to trust.
  */
-export async function getRelatedNodes(supabase, workspaceIdInput, nodeIdentifier, limit = 25) {
+export async function getRelatedNodes(supabase, workspaceIdInput, nodeIdentifier, limit) {
+  const safeLimit = clampMcpLimit(limit, MCP_LIMITS.getRelatedNodes);
   const workspaceId = await resolveWorkspaceId(supabase, workspaceIdInput);
   const node = await resolveNode(supabase, workspaceId, nodeIdentifier, { required: false });
 
@@ -1048,13 +1238,22 @@ export async function getRelatedNodes(supabase, workspaceIdInput, nodeIdentifier
     };
   }
 
-  const { data: nodes, error: nodeErr } = await supabase
-    .from("bkn_nodes")
-    .select("uuid, name, label, description")
-    .in("uuid", neighbourIds)
-    .or("is_archived.is.null,is_archived.eq.false")
-    .limit(limit);
-  if (nodeErr) throw nodeErr;
+  const nodes = [];
+  const batchSize = MCP_LIMITS.relatedNodesUuidBatchSize;
+  for (let i = 0; i < neighbourIds.length && nodes.length < safeLimit; i += batchSize) {
+    const idBatch = neighbourIds.slice(i, i + batchSize);
+    const remaining = safeLimit - nodes.length;
+    const { data: batchRows, error: nodeErr } = await supabase
+      .from("bkn_nodes")
+      .select("uuid, name, label, description")
+      .in("uuid", idBatch)
+      .or("is_archived.is.null,is_archived.eq.false")
+      .limit(remaining);
+    if (nodeErr) throw nodeErr;
+    if (batchRows) {
+      nodes.push(...batchRows);
+    }
+  }
 
   const related = (nodes || []).map((neighbour) => {
     const edge = edgeByNeighbour.get(neighbour.uuid) || {};
@@ -1752,13 +1951,14 @@ export async function resolveSignal(supabase, signalUuid, resolutionNote = "") {
   };
 }
 
-export async function listSignals(supabase, workspaceIdInput, targetNodeUuid = null, limit = 50) {
+export async function listSignals(supabase, workspaceIdInput, targetNodeUuid = null, limit) {
+  const safeLimit = clampMcpLimit(limit, MCP_LIMITS.listSignals);
   const workspaceId = await resolveWorkspaceId(supabase, workspaceIdInput);
 
   const { data, error } = await supabase.rpc("bkn_list_active_signals", {
     p_blueprint_id: workspaceId,
     p_target_node_uuid: targetNodeUuid ?? null,
-    p_limit: limit ?? 50
+    p_limit: safeLimit
   });
   if (error) throw error;
 
@@ -1823,6 +2023,26 @@ export async function writeFileNode(supabase, workspaceIdInput, filePath, conten
   const normalizedPath = String(filePath || "").trim();
   if (!normalizedPath) {
     throw new Error("Missing required parameter: 'path'");
+  }
+  if (isWorkspaceOsMcpPath(normalizedPath)) {
+    const relPath = stripWorkspaceOsPrefix(normalizedPath);
+    if (!relPath) throw new Error(`Invalid Workspace OS path '${normalizedPath}'.`);
+    const fileContent = typeof content === "string" ? content : String(content ?? "");
+    const patchRes = await applyWorkspaceOsPatch(supabase, workspaceId, {
+      operations: [{ op: "write", path: relPath, content: fileContent }],
+      label: `MCP Edit: ${relPath}`,
+      commit_message: description || "MCP bkn_write_file edit",
+      reject_on_compile_error: false,
+    });
+    return {
+      success: true,
+      path: `${WORKSPACE_OS_MCP_PREFIX}${relPath}`,
+      node_id: `workspace-os:${relPath}`,
+      size_bytes: Buffer.byteLength(fileContent, "utf8"),
+      line_count: fileContent.length === 0 ? 0 : fileContent.split("\n").length,
+      compiled_ok: patchRes.compiled_ok,
+      compile_diagnostics: patchRes.diagnostics.filter((d) => d.severity === "error"),
+    };
   }
   const fileContent = typeof content === "string" ? content : String(content ?? "");
   const sizeBytes = Buffer.byteLength(fileContent, "utf8");
@@ -1922,6 +2142,23 @@ export async function readFileNode(supabase, workspaceIdInput, filePath) {
   if (!normalizedPath) {
     throw new Error("Missing required parameter: 'path'");
   }
+  if (isWorkspaceOsMcpPath(normalizedPath)) {
+    const relPath = stripWorkspaceOsPrefix(normalizedPath);
+    if (!relPath) throw new Error(`Invalid Workspace OS path '${normalizedPath}'.`);
+    const repo = await getWorkspaceOsRepo(supabase, workspaceId, { path: relPath, include_content: true });
+    if (!repo.file) {
+      throw new Error(`Workspace OS file '${normalizedPath}' not found.`);
+    }
+    return {
+      success: true,
+      path: `${WORKSPACE_OS_MCP_PREFIX}${relPath}`,
+      content: repo.file.content,
+      language: repo.file.language,
+      size_bytes: repo.file.size_bytes,
+      line_count: repo.file.line_count,
+      node_id: `workspace-os:${relPath}`,
+    };
+  }
 
   let query = supabase
     .from("bkn_nodes")
@@ -1968,6 +2205,41 @@ export async function editFileNode(supabase, workspaceIdInput, filePath, target,
   }
   if (typeof replacement !== "string") {
     throw new Error("Missing required parameter: 'replacement'");
+  }
+  if (isWorkspaceOsMcpPath(normalizedPath)) {
+    const relPath = stripWorkspaceOsPrefix(normalizedPath);
+    if (!relPath) throw new Error(`Invalid Workspace OS path '${normalizedPath}'.`);
+    const repo = await getWorkspaceOsRepo(supabase, workspaceId, { path: relPath, include_content: true });
+    if (!repo.file) throw new Error(`Workspace OS file '${normalizedPath}' not found.`);
+    const current = repo.file.content;
+    if (!current.includes(target)) {
+      throw new Error(`Target string not found in '${normalizedPath}'.`);
+    }
+    let newContent;
+    let replacementsMade = 0;
+    if (all) {
+      const parts = current.split(target);
+      replacementsMade = parts.length - 1;
+      newContent = parts.join(replacement);
+    } else {
+      replacementsMade = 1;
+      newContent = current.replace(target, replacement);
+    }
+    const patchRes = await applyWorkspaceOsPatch(supabase, workspaceId, {
+      operations: [{ op: "write", path: relPath, content: newContent }],
+      label: `MCP Edit: ${relPath}`,
+      commit_message: `MCP bkn_edit_file (${replacementsMade} replacement${replacementsMade === 1 ? "" : "s"})`,
+      reject_on_compile_error: false,
+    });
+    return {
+      success: true,
+      path: `${WORKSPACE_OS_MCP_PREFIX}${relPath}`,
+      replacements_made: replacementsMade,
+      new_size_bytes: Buffer.byteLength(newContent, "utf8"),
+      new_line_count: newContent.length === 0 ? 0 : newContent.split("\n").length,
+      compiled_ok: patchRes.compiled_ok,
+      compile_diagnostics: patchRes.diagnostics.filter((d) => d.severity === "error"),
+    };
   }
 
   let query = supabase
@@ -2035,9 +2307,29 @@ export async function editFileNode(supabase, workspaceIdInput, filePath, target,
   };
 }
 
-export async function listFileNodes(supabase, workspaceIdInput, directory) {
+export async function listFileNodes(supabase, workspaceIdInput, directory, limit) {
+  const safeLimit = clampMcpLimit(limit, MCP_LIMITS.listFiles);
   const workspaceId = await resolveWorkspaceId(supabase, workspaceIdInput);
   const prefix = typeof directory === "string" ? directory.trim() : "";
+  if (prefix && isWorkspaceOsMcpPath(prefix)) {
+    const subPrefix = prefix.startsWith(WORKSPACE_OS_MCP_PREFIX)
+      ? prefix.slice(WORKSPACE_OS_MCP_PREFIX.length)
+      : "";
+    const repo = await getWorkspaceOsRepo(supabase, workspaceId, {
+      directory: subPrefix,
+      include_content: false,
+      limit: Math.min(safeLimit, WORKSPACE_OS_LIMITS.maxFiles),
+    });
+    const files = (repo.files || []).map((f) => ({
+      path: `${WORKSPACE_OS_MCP_PREFIX}${f.path}`,
+      language: f.language,
+      size_bytes: f.size_bytes,
+      line_count: f.line_count,
+      node_id: `workspace-os:${f.path}`,
+      updated_at: f.updated_at || new Date().toISOString(),
+    }));
+    return { success: true, count: files.length, files };
+  }
 
   let query = supabase
     .from("bkn_nodes")
@@ -2056,6 +2348,7 @@ export async function listFileNodes(supabase, workspaceIdInput, directory) {
       if (prefix && !filePath.startsWith(prefix)) return false;
       return true;
     })
+    .slice(0, safeLimit)
     .map((n) => {
       const p = n.properties || {};
       const content = typeof p.content === "string" ? p.content : "";
@@ -2420,6 +2713,7 @@ function normalizeSpec(raw) {
       return {
         type: "command",
         command: String(raw.command || "").trim(),
+        args: Array.isArray(raw.args) ? raw.args.map(String) : undefined,
         cwd: raw.cwd,
         timeoutMs: raw.timeoutMs || 30000,
         env: raw.env,
@@ -2512,18 +2806,91 @@ async function dispatchCheck(check, ctx, results) {
   }
 }
 
+/**
+ * Tokenize a command string into [executable, ...args] without invoking a shell.
+ * Supports single quotes, double quotes, and backslash escapes.
+ */
+function parseCommandTokens(commandStr) {
+  const tokens = [];
+  let current = "";
+  let quote = null;
+  let escaping = false;
+
+  for (let i = 0; i < commandStr.length; i++) {
+    const ch = commandStr[i];
+    if (escaping) {
+      current += ch;
+      escaping = false;
+      continue;
+    }
+    if (ch === "\\" && quote !== "'") {
+      escaping = true;
+      continue;
+    }
+    if (quote) {
+      if (ch === quote) {
+        quote = null;
+      } else {
+        current += ch;
+      }
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      continue;
+    }
+    if (/\s/.test(ch)) {
+      if (current.length > 0) {
+        tokens.push(current);
+        current = "";
+      }
+      continue;
+    }
+    current += ch;
+  }
+  if (current.length > 0) {
+    tokens.push(current);
+  }
+  return tokens;
+}
+
 async function execCommandCheck(check, ctx) {
   const start = Date.now();
   const cwd = check.cwd ? (path.isAbsolute(check.cwd) ? check.cwd : path.join(ctx.rootDir, check.cwd)) : ctx.rootDir;
   const timeoutMs = check.timeoutMs || 30000;
   const expectedExitCode = check.expectedExitCode !== undefined ? check.expectedExitCode : 0;
 
+  let executable;
+  let args;
+  if (Array.isArray(check.args)) {
+    executable = String(check.command || "").trim();
+    args = check.args.map(String);
+  } else {
+    const tokens = parseCommandTokens(String(check.command || ""));
+    executable = tokens[0] || "";
+    args = tokens.slice(1);
+  }
+
+  if (!executable) {
+    return {
+      checkType: "command",
+      command: check.command,
+      description: check.description,
+      passed: false,
+      durationMs: Date.now() - start,
+      exitCode: 1,
+      output: "",
+      error: "Empty command in verification check"
+    };
+  }
+
   return new Promise((resolve) => {
-    childProcess.exec(check.command, {
+    childProcess.execFile(executable, args, {
       cwd,
       env: { ...process.env, ...(check.env || {}) },
       timeout: timeoutMs,
-      maxBuffer: 10 * 1024 * 1024
+      maxBuffer: 10 * 1024 * 1024,
+      shell: false
     }, (error, stdout, stderr) => {
       const durationMs = Date.now() - start;
       const out = `${stdout || ""}\n${stderr || ""}`.trim();
@@ -2610,6 +2977,7 @@ async function execCommandCheck(check, ctx) {
 async function execEvalCheck(check, ctx) {
   const start = Date.now();
   try {
+    const timeoutMs = check.timeoutMs || 5000;
     const sandbox = {
       fs,
       path,
@@ -2618,8 +2986,11 @@ async function execEvalCheck(check, ctx) {
       node: ctx.node || {},
       env: process.env
     };
-    const fn = new Function("ctx", `return (async () => { ${check.script} })();`);
-    const result = await fn(sandbox);
+    const vmContext = vm.createContext({ ctx: sandbox, Promise, JSON, Math, Date, RegExp, Array, Object, String, Number, Boolean, Error, Map, Set });
+    const script = new vm.Script(`(async () => { ${check.script} })()`, {
+      filename: "bkn-verification-check.js"
+    });
+    const result = await script.runInContext(vmContext, { timeout: timeoutMs });
     const durationMs = Date.now() - start;
 
     if (result === true || (typeof result === "object" && result !== null && (result.pass === true || result.ok === true))) {
@@ -2872,7 +3243,8 @@ export async function verifyNode(supabase, workspaceIdInput, nodeIdentifier, fil
   };
 }
 
-export async function verifyWorkspace(supabase, workspaceIdInput, label = null, limit = 20) {
+export async function verifyWorkspace(supabase, workspaceIdInput, label = null, limit) {
+  const safeLimit = clampMcpLimit(limit, MCP_LIMITS.verifyWorkspace);
   const workspaceId = await resolveWorkspaceId(supabase, workspaceIdInput);
 
   let query = supabase
@@ -2880,7 +3252,7 @@ export async function verifyWorkspace(supabase, workspaceIdInput, label = null, 
     .select("uuid, name, label, properties")
     .eq("blueprint_id", workspaceId)
     .or("is_archived.is.null,is_archived.eq.false")
-    .limit(limit);
+    .limit(MCP_LIMITS.verifyWorkspaceScanCeiling);
 
   if (label) {
     query = query.ilike("label", label);
@@ -2895,6 +3267,7 @@ export async function verifyWorkspace(supabase, workspaceIdInput, label = null, 
   let failedContracts = 0;
 
   for (const node of (nodes || [])) {
+    if (totalContracts >= safeLimit) break;
     const props = node.properties || {};
     const spec = props.verification || props.executable_contract || props.rule_details?.verification;
     if (!spec) continue;
@@ -3171,4 +3544,1192 @@ export async function executeIntegration(
       : String(payload?.error?.message || payload?.message || `Composio action '${resolvedSlug}' failed (${res.status}).`)
   };
 }
+
+// ---------------------------------------------------------------------------
+// Workspace Pages & Sidebars
+// ---------------------------------------------------------------------------
+
+const UI_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function resolveWorkspaceOwnerId(supabase, workspaceId) {
+  try {
+    if (workspaceId && UI_UUID_RE.test(workspaceId)) {
+      const { data: ws } = await supabase
+        .from("workspaces")
+        .select("created_by")
+        .eq("id", workspaceId)
+        .maybeSingle();
+      if (ws?.created_by) return ws.created_by;
+    }
+  } catch {}
+  try {
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("id")
+      .order("created_at", { ascending: true })
+      .limit(1)
+      .maybeSingle();
+    if (profile?.id) return profile.id;
+  } catch {}
+  return null;
+}
+
+function escapeIlikeLiteral(value) {
+  return String(value || "").replace(/[\\%_]/g, (ch) => `\\${ch}`);
+}
+
+export async function createWorkspacePage(supabase, workspaceIdInput, options = {}) {
+  const workspaceId = await resolveWorkspaceId(supabase, workspaceIdInput);
+  const title = String(options.title || "").trim().slice(0, HTML_CSS_LIMITS.titleMax);
+  if (!title) {
+    throw new Error("Missing required parameter: 'title'");
+  }
+
+  const viewKind = options.view_kind === "widget" ? "widget" : "page";
+  const intentPrompt = String(options.prompt || title).trim().slice(0, 2000);
+  const icon = typeof options.icon === "string" && options.icon.trim() ? options.icon.trim().slice(0, 48) : undefined;
+
+  let rawHtml = typeof options.html === "string" ? options.html : "";
+  let rawCss = typeof options.css === "string" ? options.css : "";
+  const rawJs = typeof options.js === "string" ? options.js : "";
+
+  if (!rawHtml.trim()) {
+    const fallback = buildDefaultPageHtml(title, intentPrompt);
+    rawHtml = fallback.html;
+    if (!rawCss.trim()) rawCss = fallback.css;
+  }
+
+  rawHtml = normalizeInlineMutateAttributes(rawHtml);
+  const guardrail = checkHtmlCssGuardrails({ html: rawHtml, css: rawCss, js: rawJs });
+  if (!guardrail.ok) {
+    throw new Error(`Workspace page guardrail rejected: ${guardrail.error}`);
+  }
+
+  const cleanHtml = sanitizeViewHtml(rawHtml);
+  const cleanCss = sanitizeViewCss(rawCss);
+  const cleanJs = rawJs.trim() ? sanitizeViewJs(rawJs) : "";
+  const manifest = extractViewBindingsManifest(cleanHtml, icon);
+  const ownerId = await resolveWorkspaceOwnerId(supabase, workspaceId);
+  const now = new Date().toISOString();
+
+  let targetPageId =
+    typeof options.page_id === "string" && UI_UUID_RE.test(options.page_id.trim())
+      ? options.page_id.trim()
+      : null;
+
+  if (!targetPageId && options.upsert === true) {
+    try {
+      const { data: existing } = await supabase
+        .from("workspace_pages")
+        .select("id")
+        .eq("blueprint_id", workspaceId)
+        .ilike("title", escapeIlikeLiteral(title))
+        .limit(1)
+        .maybeSingle();
+      if (existing?.id) targetPageId = existing.id;
+    } catch {}
+  }
+
+  const baseRecord = {
+    title,
+    intent_prompt: intentPrompt,
+    render_mode: "html_css",
+    view_kind: viewKind,
+    layout_schema: null,
+    code_html: cleanHtml,
+    code_css: cleanCss,
+    bindings_manifest: manifest,
+    updated_at: now,
+  };
+  const record = {
+    ...baseRecord,
+    code_js: cleanJs || null,
+  };
+
+  let savedId = targetPageId;
+  let wasUpdated = false;
+
+  if (targetPageId) {
+    wasUpdated = true;
+    let { data: updated, error: updateErr } = await supabase
+      .from("workspace_pages")
+      .update(record)
+      .eq("id", targetPageId)
+      .eq("blueprint_id", workspaceId)
+      .select("id")
+      .maybeSingle();
+    if (updateErr && /code_js/i.test(String(updateErr.message || ""))) {
+      const retry = await supabase
+        .from("workspace_pages")
+        .update(baseRecord)
+        .eq("id", targetPageId)
+        .eq("blueprint_id", workspaceId)
+        .select("id")
+        .maybeSingle();
+      updated = retry.data;
+      updateErr = retry.error;
+    }
+    if (updateErr) throw new Error(`Failed to update workspace page: ${updateErr.message}`);
+    if (!updated?.id) {
+      throw new Error(`Workspace page '${targetPageId}' not found in workspace '${workspaceId}'.`);
+    }
+    savedId = updated.id;
+  } else {
+    let { data: inserted, error: insertErr } = await supabase
+      .from("workspace_pages")
+      .insert({
+        ...(ownerId ? { user_id: ownerId } : {}),
+        blueprint_id: workspaceId,
+        ...record,
+      })
+      .select("id")
+      .single();
+    if (insertErr && /code_js/i.test(String(insertErr.message || ""))) {
+      const retry = await supabase
+        .from("workspace_pages")
+        .insert({
+          ...(ownerId ? { user_id: ownerId } : {}),
+          blueprint_id: workspaceId,
+          ...baseRecord,
+        })
+        .select("id")
+        .single();
+      inserted = retry.data;
+      insertErr = retry.error;
+    }
+    if (insertErr) throw new Error(`Failed to create workspace page: ${insertErr.message}`);
+    savedId = inserted?.id || crypto.randomUUID();
+  }
+
+  // Mirror as a Page node in BKN (best-effort)
+  try {
+    await createNode(supabase, workspaceId, title, "Page", intentPrompt, {
+      page_id: savedId,
+      render_mode: "html_css",
+      view_kind: viewKind,
+      source: "workspace_page",
+    });
+  } catch {}
+
+  return {
+    success: true,
+    page_id: savedId,
+    title,
+    render_mode: "html_css",
+    view_kind: viewKind,
+    workspace_id: workspaceId,
+    manifest,
+    updated: wasUpdated,
+    message: wasUpdated
+      ? `Updated workspace page '${title}' (${savedId}).`
+      : `Created workspace page '${title}' (${savedId}).`,
+  };
+}
+
+export async function listWorkspacePages(supabase, workspaceIdInput, options = {}) {
+  const workspaceId = await resolveWorkspaceId(supabase, workspaceIdInput);
+  const viewKind = typeof options.view_kind === "string" ? options.view_kind.trim().toLowerCase() : "all";
+  const includeSource = options.include_source === true;
+  const limitBounds = includeSource ? MCP_LIMITS.listPagesWithSource : MCP_LIMITS.listPages;
+  const limit = clampMcpLimit(options.limit, limitBounds);
+
+  const columns = includeSource
+    ? "id, title, intent_prompt, render_mode, view_kind, bindings_manifest, code_html, code_css, code_js, created_at, updated_at"
+    : "id, title, intent_prompt, render_mode, view_kind, bindings_manifest, created_at, updated_at";
+
+  let query = supabase
+    .from("workspace_pages")
+    .select(columns)
+    .eq("blueprint_id", workspaceId)
+    .eq("is_official", false)
+    .order("updated_at", { ascending: false })
+    .limit(limit);
+
+  if (viewKind === "page" || viewKind === "widget" || viewKind === "sidebar") {
+    query = query.eq("view_kind", viewKind);
+  }
+
+  const { data, error } = await query;
+  if (error) throw new Error(`Failed to list workspace pages: ${error.message}`);
+
+  const rows = Array.isArray(data) ? data : [];
+  const pages = rows.map((row) => ({
+    page_id: row.id,
+    title: row.title,
+    intent_prompt: row.intent_prompt || "",
+    render_mode: row.render_mode || "html_css",
+    view_kind: row.view_kind || "page",
+    manifest: row.bindings_manifest || {},
+    created_at: row.created_at || null,
+    updated_at: row.updated_at || null,
+    ...(includeSource
+      ? {
+          html: row.code_html || "",
+          css: row.code_css || "",
+          js: row.code_js || "",
+        }
+      : {}),
+  }));
+
+  return {
+    success: true,
+    workspace_id: workspaceId,
+    pages,
+    count: pages.length,
+  };
+}
+
+async function findWorkspacePageRow(supabase, workspaceId, pageId, title) {
+  if (pageId && UI_UUID_RE.test(String(pageId).trim())) {
+    const { data, error } = await supabase
+      .from("workspace_pages")
+      .select("id, title, intent_prompt, render_mode, view_kind, code_html, code_css, code_js, bindings_manifest")
+      .eq("id", String(pageId).trim())
+      .eq("blueprint_id", workspaceId)
+      .maybeSingle();
+    if (error) throw new Error(`Failed to look up workspace page: ${error.message}`);
+    if (data) return data;
+  }
+
+  if (title && String(title).trim()) {
+    const { data, error } = await supabase
+      .from("workspace_pages")
+      .select("id, title, intent_prompt, render_mode, view_kind, code_html, code_css, code_js, bindings_manifest")
+      .eq("blueprint_id", workspaceId)
+      .ilike("title", escapeIlikeLiteral(String(title).trim()))
+      .limit(1)
+      .maybeSingle();
+    if (error) throw new Error(`Failed to look up workspace page: ${error.message}`);
+    if (data) return data;
+  }
+
+  return null;
+}
+
+export async function updateWorkspacePage(supabase, workspaceIdInput, options = {}) {
+  const workspaceId = await resolveWorkspaceId(supabase, workspaceIdInput);
+  const pageIdArg = typeof options.page_id === "string" ? options.page_id.trim() : "";
+  const titleArg = typeof options.title === "string" ? options.title.trim() : "";
+  if (!pageIdArg && !titleArg) {
+    throw new Error("Either 'page_id' or 'title' is required to update a workspace page.");
+  }
+
+  const existing = await findWorkspacePageRow(supabase, workspaceId, pageIdArg, titleArg);
+  if (!existing) {
+    throw new Error(`Workspace page not found: '${pageIdArg || titleArg}'.`);
+  }
+
+  let nextTitle = existing.title;
+  if (typeof options.new_title === "string" && options.new_title.trim()) {
+    nextTitle = options.new_title.trim().slice(0, HTML_CSS_LIMITS.titleMax);
+  } else if (pageIdArg && titleArg) {
+    nextTitle = titleArg.slice(0, HTML_CSS_LIMITS.titleMax);
+  }
+
+  let nextHtml = typeof options.html === "string" ? options.html : existing.code_html || "";
+  let nextCss = typeof options.css === "string" ? options.css : existing.code_css || "";
+  let nextJs = typeof options.js === "string" ? options.js : existing.code_js || "";
+
+  if (Array.isArray(options.edits) && options.edits.length > 0) {
+    const edited = applySourceEdits({ html: nextHtml, css: nextCss, js: nextJs }, options.edits);
+    nextHtml = edited.html;
+    nextCss = edited.css;
+    nextJs = edited.js;
+  }
+
+  nextHtml = normalizeInlineMutateAttributes(nextHtml);
+  const guardrail = checkHtmlCssGuardrails({ html: nextHtml, css: nextCss, js: nextJs });
+  if (!guardrail.ok) {
+    throw new Error(`Workspace page guardrail rejected: ${guardrail.error}`);
+  }
+
+  const cleanHtml = sanitizeViewHtml(nextHtml);
+  const cleanCss = sanitizeViewCss(nextCss);
+  const cleanJs = nextJs.trim() ? sanitizeViewJs(nextJs) : "";
+  const existingIcon = existing.bindings_manifest?.icon;
+  const icon = typeof options.icon === "string" && options.icon.trim() ? options.icon.trim().slice(0, 48) : existingIcon;
+  const manifest = extractViewBindingsManifest(cleanHtml, icon);
+  const viewKind = existing.view_kind || "page";
+
+  const baseRecord = {
+    title: nextTitle,
+    render_mode: "html_css",
+    code_html: cleanHtml,
+    code_css: cleanCss,
+    bindings_manifest: manifest,
+    updated_at: new Date().toISOString(),
+  };
+  const record = { ...baseRecord, code_js: cleanJs || null };
+
+  let { error: updateErr } = await supabase
+    .from("workspace_pages")
+    .update(record)
+    .eq("id", existing.id)
+    .eq("blueprint_id", workspaceId);
+  if (updateErr && /code_js/i.test(String(updateErr.message || ""))) {
+    const retry = await supabase
+      .from("workspace_pages")
+      .update(baseRecord)
+      .eq("id", existing.id)
+      .eq("blueprint_id", workspaceId);
+    updateErr = retry.error;
+  }
+  if (updateErr) throw new Error(`Failed to update workspace page: ${updateErr.message}`);
+
+  try {
+    await createNode(supabase, workspaceId, nextTitle, "Page", existing.intent_prompt || nextTitle, {
+      page_id: existing.id,
+      render_mode: "html_css",
+      view_kind: viewKind,
+      source: "workspace_page",
+    });
+  } catch {}
+
+  return {
+    success: true,
+    page_id: existing.id,
+    title: nextTitle,
+    render_mode: "html_css",
+    view_kind: viewKind,
+    workspace_id: workspaceId,
+    manifest,
+    message: `Updated workspace page '${nextTitle}' (${existing.id}).`,
+  };
+}
+
+export async function deleteWorkspacePage(supabase, workspaceIdInput, options = {}) {
+  const workspaceId = await resolveWorkspaceId(supabase, workspaceIdInput);
+  const pageIdArg = typeof options.page_id === "string" ? options.page_id.trim() : "";
+  const titleArg = typeof options.title === "string" ? options.title.trim() : "";
+  if (!pageIdArg && !titleArg) {
+    throw new Error("Either 'page_id' or 'title' is required to delete a workspace page.");
+  }
+
+  const existing = await findWorkspacePageRow(supabase, workspaceId, pageIdArg, titleArg);
+  if (!existing) {
+    return {
+      success: true,
+      page_id: pageIdArg || null,
+      title: titleArg || null,
+      workspace_id: workspaceId,
+      message: `Workspace page '${pageIdArg || titleArg}' was not found (already deleted).`,
+    };
+  }
+
+  const { error: deleteErr } = await supabase
+    .from("workspace_pages")
+    .delete()
+    .eq("id", existing.id)
+    .eq("blueprint_id", workspaceId);
+  if (deleteErr) throw new Error(`Failed to delete workspace page: ${deleteErr.message}`);
+
+  try {
+    await deleteNode(supabase, workspaceId, existing.title);
+  } catch {}
+
+  return {
+    success: true,
+    page_id: existing.id,
+    title: existing.title,
+    workspace_id: workspaceId,
+    message: `Deleted workspace page '${existing.title}' (${existing.id}).`,
+  };
+}
+
+export async function getWorkspaceSidebar(supabase, workspaceIdInput, options = {}) {
+  const workspaceId = await resolveWorkspaceId(supabase, workspaceIdInput);
+  const includeSource = options.include_source !== false;
+
+  let appearanceRow = null;
+  try {
+    const { data } = await supabase
+      .from("workspace_appearance")
+      .select("appearance, updated_at")
+      .eq("workspace_id", workspaceId)
+      .maybeSingle();
+    appearanceRow = data || null;
+  } catch {}
+
+  let classicLayout = null;
+  try {
+    const { data } = await supabase
+      .from("workspace_sidebar_layouts")
+      .select("layout_data, updated_at")
+      .eq("workspace_id", workspaceId)
+      .limit(1)
+      .maybeSingle();
+    if (data?.layout_data && typeof data.layout_data === "object") {
+      classicLayout = data.layout_data;
+    }
+  } catch {}
+
+  const active = appearanceRow?.appearance?.sidebarHtmlCss;
+  const isCustom = Boolean(active && typeof active.html === "string" && active.html.trim().length > 0);
+  const baseline = STARTER_SIDEBAR_TEMPLATES[0];
+  const resolved = isCustom
+    ? {
+        title: String(active.title || "Custom Sidebar"),
+        template_id: active.templateId || null,
+        header_actions: Array.isArray(active.headerActions) ? active.headerActions : [],
+        updated_at: active.updatedAt || appearanceRow?.updated_at || null,
+        ...(includeSource
+          ? {
+              html: active.html,
+              css: typeof active.css === "string" ? active.css : "",
+              js: typeof active.js === "string" ? active.js : "",
+            }
+          : {}),
+      }
+    : {
+        title: baseline.title,
+        template_id: baseline.id,
+        header_actions: [],
+        updated_at: null,
+        ...(includeSource
+          ? {
+              html: baseline.html,
+              css: baseline.css,
+              js: "",
+            }
+          : {}),
+      };
+
+  return {
+    success: true,
+    workspace_id: workspaceId,
+    is_custom: isCustom,
+    sidebar: resolved,
+    classic_layout: classicLayout,
+    available_templates: STARTER_SIDEBAR_TEMPLATES.map((t) => ({
+      id: t.id,
+      title: t.title,
+      tagline: t.tagline,
+    })),
+    message: isCustom
+      ? `Loaded custom HTML+CSS sidebar '${resolved.title}'.`
+      : `Workspace is using the default '${baseline.title}' sidebar baseline.`,
+  };
+}
+
+export async function setWorkspaceSidebar(supabase, workspaceIdInput, options = {}) {
+  const workspaceId = await resolveWorkspaceId(supabase, workspaceIdInput);
+  const ownerId = await resolveWorkspaceOwnerId(supabase, workspaceId);
+  const now = new Date().toISOString();
+
+  let existingAppRow = null;
+  try {
+    const { data } = await supabase
+      .from("workspace_appearance")
+      .select("appearance, user_id")
+      .eq("workspace_id", workspaceId)
+      .maybeSingle();
+    existingAppRow = data || null;
+  } catch {}
+
+  // Optional classic structured layout update
+  if (options.classic_layout && typeof options.classic_layout === "object" && ownerId) {
+    const { error: layoutErr } = await supabase.from("workspace_sidebar_layouts").upsert(
+      {
+        workspace_id: workspaceId,
+        user_id: existingAppRow?.user_id || ownerId,
+        layout_data: options.classic_layout,
+        updated_at: now,
+      },
+      { onConflict: "workspace_id,user_id" }
+    );
+    if (layoutErr) throw new Error(`Failed to persist classic sidebar layout: ${layoutErr.message}`);
+  }
+
+  // Handle reset to default sidebar
+  if (options.reset === true) {
+    const nextAppearance = {
+      ...(existingAppRow?.appearance || {}),
+      sidebarHtmlCss: null,
+      sidebarViewId: null,
+    };
+    const { error: resetErr } = await supabase.from("workspace_appearance").upsert(
+      {
+        workspace_id: workspaceId,
+        user_id: existingAppRow?.user_id || ownerId,
+        appearance: nextAppearance,
+        updated_at: now,
+      },
+      { onConflict: "workspace_id" }
+    );
+    if (resetErr) throw new Error(`Failed to reset sidebar: ${resetErr.message}`);
+
+    return {
+      success: true,
+      workspace_id: workspaceId,
+      is_custom: false,
+      sidebar: null,
+      view_id: null,
+      message: "Reset workspace sidebar to Blueprint's default sidebar.",
+    };
+  }
+
+  const existingSidebar = existingAppRow?.appearance?.sidebarHtmlCss;
+  const tpl = options.template_id ? getSidebarTemplateById(options.template_id) : undefined;
+  const baseline = tpl || STARTER_SIDEBAR_TEMPLATES[0];
+
+  const hasHtmlInput =
+    typeof options.html === "string" ||
+    typeof options.css === "string" ||
+    typeof options.js === "string" ||
+    Boolean(tpl) ||
+    (Array.isArray(options.add_buttons) && options.add_buttons.length > 0) ||
+    (Array.isArray(options.edits) && options.edits.length > 0) ||
+    (Array.isArray(options.header_actions) && options.header_actions.length > 0) ||
+    typeof options.title === "string";
+
+  if (!hasHtmlInput && options.classic_layout) {
+    return {
+      success: true,
+      workspace_id: workspaceId,
+      is_custom: Boolean(existingSidebar?.html),
+      sidebar: existingSidebar || null,
+      view_id: null,
+      message: "Updated classic workspace sidebar layout.",
+    };
+  }
+
+  const base =
+    !tpl && existingSidebar && typeof existingSidebar.html === "string" && existingSidebar.html.trim()
+      ? {
+          title: String(existingSidebar.title || "Custom Sidebar"),
+          templateId: existingSidebar.templateId,
+          html: existingSidebar.html,
+          css: typeof existingSidebar.css === "string" ? existingSidebar.css : "",
+          js: typeof existingSidebar.js === "string" ? existingSidebar.js : "",
+          headerActions: existingSidebar.headerActions,
+        }
+      : {
+          title: baseline.title,
+          templateId: baseline.id,
+          html: baseline.html,
+          css: baseline.css,
+          js: "",
+          headerActions: undefined,
+        };
+
+  const title = String(options.title || base.title || "Custom Sidebar").trim().slice(0, HTML_CSS_LIMITS.titleMax);
+  let nextHtml = typeof options.html === "string" && options.html.trim() ? options.html : base.html;
+  let nextCss = typeof options.css === "string" ? options.css : base.css;
+  let nextJs = typeof options.js === "string" ? options.js : base.js;
+
+  if (Array.isArray(options.add_buttons) && options.add_buttons.length > 0) {
+    nextHtml = injectSidebarCustomButtons(nextHtml, options.add_buttons);
+  }
+  if (Array.isArray(options.edits) && options.edits.length > 0) {
+    const edited = applySourceEdits({ html: nextHtml, css: nextCss, js: nextJs }, options.edits);
+    nextHtml = edited.html;
+    nextCss = edited.css;
+    nextJs = edited.js;
+  }
+
+  nextHtml = normalizeInlineMutateAttributes(nextHtml);
+  const guardrail = checkHtmlCssGuardrails({ html: nextHtml, css: nextCss, js: nextJs });
+  if (!guardrail.ok) {
+    throw new Error(`Workspace sidebar guardrail rejected: ${guardrail.error}`);
+  }
+
+  const cleanHtml = sanitizeViewHtml(nextHtml);
+  const cleanCss = sanitizeViewCss(nextCss);
+  const cleanJs = nextJs.trim() ? sanitizeViewJs(nextJs) : "";
+  const headerActions = normalizeHeaderActions(options.header_actions) || base.headerActions;
+
+  const sidebarConfig = {
+    title,
+    ...(base.templateId && !options.html ? { templateId: base.templateId } : {}),
+    ...(tpl ? { templateId: tpl.id } : {}),
+    html: cleanHtml,
+    css: cleanCss,
+    ...(cleanJs ? { js: cleanJs } : {}),
+    ...(headerActions ? { headerActions } : {}),
+    updatedAt: now,
+  };
+
+  let savedViewId = null;
+  if (options.save_as_view === true) {
+    const manifest = extractViewBindingsManifest(cleanHtml);
+    const viewBase = {
+      ...(ownerId ? { user_id: ownerId } : {}),
+      blueprint_id: workspaceId,
+      title,
+      intent_prompt: String(options.prompt || title).trim().slice(0, 2000),
+      render_mode: "html_css",
+      view_kind: "sidebar",
+      layout_schema: null,
+      code_html: cleanHtml,
+      code_css: cleanCss,
+      bindings_manifest: manifest,
+      updated_at: now,
+    };
+    let { data: insertedView, error: viewErr } = await supabase
+      .from("workspace_pages")
+      .insert({ ...viewBase, code_js: cleanJs || null })
+      .select("id")
+      .single();
+    if (viewErr && /code_js/i.test(String(viewErr.message || ""))) {
+      const retry = await supabase.from("workspace_pages").insert(viewBase).select("id").single();
+      insertedView = retry.data;
+      viewErr = retry.error;
+    }
+    if (!viewErr && insertedView?.id) {
+      savedViewId = insertedView.id;
+    }
+  }
+
+  const nextAppearance = {
+    ...(existingAppRow?.appearance || {}),
+    sidebarHtmlCss: sidebarConfig,
+    ...(savedViewId ? { sidebarViewId: savedViewId } : {}),
+  };
+
+  const upsertPayload = {
+    workspace_id: workspaceId,
+    user_id: existingAppRow?.user_id || ownerId,
+    appearance: nextAppearance,
+    ...(savedViewId ? { sidebar_view_id: savedViewId } : {}),
+    updated_at: now,
+  };
+
+  let { error: appErr } = await supabase
+    .from("workspace_appearance")
+    .upsert(upsertPayload, { onConflict: "workspace_id" });
+  if (appErr && /sidebar_view_id/i.test(String(appErr.message || ""))) {
+    const { sidebar_view_id: _drop, ...fallbackPayload } = upsertPayload;
+    const retry = await supabase
+      .from("workspace_appearance")
+      .upsert(fallbackPayload, { onConflict: "workspace_id" });
+    appErr = retry.error;
+  }
+  if (appErr) throw new Error(`Failed to persist workspace sidebar: ${appErr.message}`);
+
+  return {
+    success: true,
+    workspace_id: workspaceId,
+    is_custom: true,
+    sidebar: sidebarConfig,
+    view_id: savedViewId,
+    message: `Updated workspace sidebar '${title}'.`,
+  };
+}
+
+// ============================================================================
+// Blueprint Workspace OS (Multi-File Editable Codebase, Packages, Snapshots)
+// ============================================================================
+
+async function loadWorkspaceOsRepoRows(supabase, workspaceId, fallbackName = "Blueprint Workspace") {
+  const { data: rows, error } = await supabase
+    .from("workspace_source_files")
+    .select("path, content, language, updated_at")
+    .eq("workspace_id", workspaceId)
+    .order("path", { ascending: true });
+
+  if (error) {
+    const code = error.code || "";
+    const msg = String(error.message || "");
+    if (code === "42P01" || (msg.includes("workspace_source_files") && msg.includes("does not exist"))) {
+      return { files: createStarterWorkspaceFiles(fallbackName), updatedAtByPath: {}, seeded: true };
+    }
+    throw error;
+  }
+
+  if (!rows || rows.length === 0) {
+    return { files: createStarterWorkspaceFiles(fallbackName), updatedAtByPath: {}, seeded: true };
+  }
+
+  const files = {};
+  const updatedAtByPath = {};
+  for (const row of rows) {
+    if (row && typeof row.path === "string" && typeof row.content === "string") {
+      files[row.path] = row.content;
+      if (row.updated_at) updatedAtByPath[row.path] = row.updated_at;
+    }
+  }
+  return { files, updatedAtByPath, seeded: false };
+}
+
+async function persistWorkspaceOsFilesAndSnapshot(supabase, workspaceId, nextFiles, meta = {}) {
+  const now = new Date().toISOString();
+  const upsertRows = Object.entries(nextFiles).map(([p, content]) => ({
+    workspace_id: workspaceId,
+    path: p,
+    content,
+    language: inferWorkspaceFileLanguage(p),
+    updated_at: now,
+  }));
+
+  if (upsertRows.length > 0) {
+    const { error: upsertErr } = await supabase
+      .from("workspace_source_files")
+      .upsert(upsertRows, { onConflict: "workspace_id,path" });
+    if (upsertErr) throw upsertErr;
+  }
+
+  const { data: existingRows } = await supabase
+    .from("workspace_source_files")
+    .select("path")
+    .eq("workspace_id", workspaceId);
+
+  const keepSet = new Set(Object.keys(nextFiles));
+  const stalePaths = (existingRows || [])
+    .map((r) => r.path)
+    .filter((p) => typeof p === "string" && !keepSet.has(p));
+
+  if (stalePaths.length > 0) {
+    const { error: delErr } = await supabase
+      .from("workspace_source_files")
+      .delete()
+      .eq("workspace_id", workspaceId)
+      .in("path", stalePaths);
+    if (delErr) {
+      console.error("[blueprint-mcp] Warning pruning deleted Workspace OS paths:", delErr.message);
+    }
+  }
+
+  let snapshotId = null;
+  const { data: snapRow, error: snapErr } = await supabase
+    .from("workspace_source_snapshots")
+    .insert({
+      workspace_id: workspaceId,
+      label: String(meta.label || "MCP Workspace Checkpoint").slice(0, 120),
+      author_type: meta.authorType === "user" || meta.authorType === "system" ? meta.authorType : "ai",
+      commit_message: String(meta.commitMessage || "").slice(0, 300),
+      files_jsonb: nextFiles,
+      is_lkg: Boolean(meta.isLkg),
+    })
+    .select("id")
+    .single();
+  if (!snapErr && snapRow?.id) {
+    snapshotId = snapRow.id;
+  }
+
+  return { snapshotId, removedCount: stalePaths.length };
+}
+
+export async function getWorkspaceOsRepo(supabase, workspaceIdInput, options = {}) {
+  const workspaceId = await resolveWorkspaceId(supabase, workspaceIdInput);
+  const { files: fileMap, updatedAtByPath, seeded } = await loadWorkspaceOsRepoRows(supabase, workspaceId);
+  const parsedPkg = parseWorkspacePackageJson(fileMap);
+  const pkg = parsedPkg.ok ? parsedPkg.pkg : parsedPkg.fallback;
+  const limit = clampMcpLimit(options.limit, MCP_LIMITS.workspaceRepoFiles);
+  const rawPath = typeof options.path === "string" ? options.path.trim() : "";
+  const rawDir = typeof options.directory === "string" ? options.directory.trim().replace(/^\/+/, "") : "";
+  const includeContent = options.include_content === true || Boolean(rawPath);
+
+  let singleFile = null;
+  if (rawPath) {
+    const cleanTarget = isWorkspaceOsMcpPath(rawPath)
+      ? stripWorkspaceOsPrefix(rawPath)
+      : normalizeWorkspacePath(rawPath);
+    if (!cleanTarget || !Object.prototype.hasOwnProperty.call(fileMap, cleanTarget)) {
+      throw new Error(`Workspace OS file '${rawPath}' not found.`);
+    }
+    const content = fileMap[cleanTarget];
+    singleFile = {
+      path: cleanTarget,
+      language: inferWorkspaceFileLanguage(cleanTarget),
+      size_bytes: Buffer.byteLength(content, "utf8"),
+      line_count: content.length === 0 ? 0 : content.split("\n").length,
+      updated_at: updatedAtByPath[cleanTarget] || null,
+      content,
+    };
+  }
+
+  const allPaths = Object.keys(fileMap).sort();
+  const filteredPaths = allPaths
+    .filter((p) => {
+      if (singleFile) return p === singleFile.path;
+      if (rawDir) return p.startsWith(rawDir);
+      return true;
+    })
+    .slice(0, limit);
+
+  const files = filteredPaths.map((p) => {
+    const content = fileMap[p];
+    return {
+      path: p,
+      language: inferWorkspaceFileLanguage(p),
+      size_bytes: Buffer.byteLength(content, "utf8"),
+      line_count: content.length === 0 ? 0 : content.split("\n").length,
+      updated_at: updatedAtByPath[p] || null,
+      ...(includeContent ? { content } : {}),
+    };
+  });
+
+  const inventory = listWorkspacePackageInventory(fileMap);
+  const validation = options.include_compile_check === true ? validateAndAnalyzeWorkspaceRepo(fileMap) : null;
+
+  return {
+    success: true,
+    workspace_id: workspaceId,
+    seeded,
+    entry: pkg.entry || "bpw/shell/Workspace.tsx",
+    package_json: pkg,
+    file_count: allPaths.length,
+    files,
+    ...(singleFile ? { file: singleFile } : {}),
+    local_packages: inventory.local_packages,
+    installed_packages: inventory.installed_packages,
+    fonts: inventory.installed_fonts,
+    ...(validation
+      ? {
+          compiled_ok: validation.ok,
+          compile_ms: validation.compileMs,
+          diagnostics: validation.diagnostics,
+        }
+      : {}),
+  };
+}
+
+export async function validateWorkspaceOsRepo(supabase, workspaceIdInput, options = {}) {
+  const workspaceId = await resolveWorkspaceId(supabase, workspaceIdInput);
+  const { files: baseFiles } = await loadWorkspaceOsRepoRows(supabase, workspaceId);
+  let candidateFiles = { ...baseFiles };
+
+  if (options.files && typeof options.files === "object" && !Array.isArray(options.files)) {
+    for (const [k, v] of Object.entries(options.files)) {
+      const norm = normalizeWorkspacePath(k);
+      if (norm && typeof v === "string") {
+        candidateFiles[norm] = v;
+      }
+    }
+  }
+
+  let patchErrors = [];
+  if (Array.isArray(options.operations) && options.operations.length > 0) {
+    const patched = applyWorkspacePatchOperations(candidateFiles, options.operations);
+    candidateFiles = patched.files;
+    patchErrors = patched.errors;
+  }
+
+  const analysis = validateAndAnalyzeWorkspaceRepo(candidateFiles);
+  const diagnostics = [
+    ...patchErrors.map((msg) => ({ severity: "error", file: "package.json", code: "PATCH_ERROR", message: msg })),
+    ...analysis.diagnostics,
+  ];
+  const errorCount = diagnostics.filter((d) => d.severity === "error").length;
+  const warningCount = diagnostics.filter((d) => d.severity === "warning").length;
+
+  return {
+    success: true,
+    workspace_id: workspaceId,
+    compiled_ok: errorCount === 0,
+    entry_module: analysis.entryModule,
+    file_count: analysis.fileCount,
+    error_count: errorCount,
+    warning_count: warningCount,
+    diagnostics,
+    packages: analysis.packages,
+    fonts: analysis.fonts,
+    aliases: analysis.aliases,
+    compile_ms: analysis.compileMs,
+  };
+}
+
+export async function applyWorkspaceOsPatch(supabase, workspaceIdInput, options = {}) {
+  const workspaceId = await resolveWorkspaceId(supabase, workspaceIdInput);
+  const operations = Array.isArray(options.operations) ? options.operations : [];
+  const instruction = typeof options.instruction === "string" ? options.instruction.trim() : "";
+  const dryRun = options.dry_run === true;
+  const rejectOnError = options.reject_on_compile_error !== false;
+
+  if (operations.length === 0) {
+    if (instruction) {
+      throw new Error(
+        "AI Workspace Architect (`instruction`) mode runs on the hosted MCP endpoint (/api/mcp/messages). In self-hosted/local mode, pass explicit `operations`."
+      );
+    }
+    throw new Error("Provide either a non-empty `operations` array or `instruction` for bkn_workspace_apply_patch.");
+  }
+
+  const { files: baseFiles } = await loadWorkspaceOsRepoRows(supabase, workspaceId);
+  const patched = applyWorkspacePatchOperations(baseFiles, operations);
+  const analysis = validateAndAnalyzeWorkspaceRepo(patched.files);
+  const diagnostics = [
+    ...patched.errors.map((msg) => ({ severity: "error", file: "package.json", code: "PATCH_ERROR", message: msg })),
+    ...analysis.diagnostics,
+  ];
+  const compiledOk = patched.ok && analysis.ok;
+
+  if (dryRun || (rejectOnError && !compiledOk)) {
+    return {
+      success: dryRun ? compiledOk : false,
+      workspace_id: workspaceId,
+      dry_run: dryRun,
+      persisted: false,
+      touched_paths: patched.touchedPaths,
+      deleted_paths: patched.deletedPaths,
+      file_count: Object.keys(patched.files).length,
+      compiled_ok: compiledOk,
+      diagnostics,
+      snapshot_id: null,
+      message: dryRun
+        ? `Dry-run completed (${compiledOk ? "valid" : "errors found"}, ${patched.touchedPaths.length} touched, ${patched.deletedPaths.length} deleted).`
+        : "Patch rejected because validation/compilation failed (set reject_on_compile_error: false to save anyway).",
+    };
+  }
+
+  const label =
+    typeof options.label === "string" && options.label.trim()
+      ? options.label.trim()
+      : `MCP Patch (${patched.touchedPaths.length + patched.deletedPaths.length} files)`;
+  const commitMessage =
+    typeof options.commit_message === "string" && options.commit_message.trim()
+      ? options.commit_message.trim()
+      : `Applied ${operations.length} Workspace OS operation(s)`;
+
+  const { snapshotId } = await persistWorkspaceOsFilesAndSnapshot(supabase, workspaceId, patched.files, {
+    label,
+    authorType: "ai",
+    commitMessage,
+    isLkg: compiledOk,
+  });
+
+  return {
+    success: true,
+    workspace_id: workspaceId,
+    dry_run: false,
+    persisted: true,
+    touched_paths: patched.touchedPaths,
+    deleted_paths: patched.deletedPaths,
+    file_count: Object.keys(patched.files).length,
+    compiled_ok: compiledOk,
+    diagnostics,
+    snapshot_id: snapshotId,
+    message: `Applied ${operations.length} operation(s) to Workspace OS (${patched.touchedPaths.length} written, ${patched.deletedPaths.length} deleted).`,
+  };
+}
+
+export async function manageWorkspaceOsPackages(supabase, workspaceIdInput, options = {}) {
+  const workspaceId = await resolveWorkspaceId(supabase, workspaceIdInput);
+  const action = typeof options.action === "string" && options.action.trim() ? options.action.trim() : "list";
+  const { files: baseFiles } = await loadWorkspaceOsRepoRows(supabase, workspaceId);
+
+  if (action === "list") {
+    const inv = listWorkspacePackageInventory(baseFiles, options.query || "", options.category || "");
+    return {
+      success: true,
+      workspace_id: workspaceId,
+      action: "list",
+      ...inv,
+      message: `Found ${inv.local_packages.length} local @workspace/* package(s), ${inv.installed_packages.length} installed curated package(s), and ${inv.installed_fonts.length} font pack(s).`,
+    };
+  }
+
+  const nextFiles = { ...baseFiles };
+  const parsed = parseWorkspacePackageJson(nextFiles);
+  const pkg = parsed.ok ? { ...parsed.pkg } : { ...parsed.fallback };
+  const manifestPath = parsed.manifestPath;
+  let message = "";
+
+  if (action === "install") {
+    const spec = resolveCuratedPackage(options.package_id);
+    if (!spec) {
+      throw new Error(`Curated package '${options.package_id}' is not in the zero-egress sandbox registry.`);
+    }
+    const curCount = Object.keys(pkg.dependencies || {}).filter((d) => resolveCuratedPackage(d)).length;
+    if (!pkg.dependencies?.[spec.id] && curCount >= WORKSPACE_OS_LIMITS.maxPackages) {
+      throw new Error(`Maximum of ${WORKSPACE_OS_LIMITS.maxPackages} curated sandbox packages reached.`);
+    }
+    pkg.dependencies = { ...(pkg.dependencies || {}), [spec.id]: spec.version };
+    nextFiles[manifestPath] = `${JSON.stringify(pkg, null, 2)}\n`;
+    message = `Installed curated sandbox package '${spec.id}@${spec.version}'.`;
+  } else if (action === "remove") {
+    const rawId = String(options.package_id || "").trim();
+    if (!rawId) throw new Error("Missing required parameter: 'package_id'");
+    if (rawId.startsWith("@workspace/")) {
+      const nextAliases = { ...(pkg.aliases || {}) };
+      const targetPath = nextAliases[rawId];
+      delete nextAliases[rawId];
+      pkg.aliases = nextAliases;
+      if (targetPath && Object.prototype.hasOwnProperty.call(nextFiles, targetPath)) {
+        delete nextFiles[targetPath];
+      }
+      nextFiles[manifestPath] = `${JSON.stringify(pkg, null, 2)}\n`;
+      message = `Removed local package '${rawId}'.`;
+    } else {
+      const spec = resolveCuratedPackage(rawId);
+      const key = spec ? spec.id : rawId;
+      const nextDeps = { ...(pkg.dependencies || {}) };
+      delete nextDeps[key];
+      pkg.dependencies = nextDeps;
+      nextFiles[manifestPath] = `${JSON.stringify(pkg, null, 2)}\n`;
+      message = `Removed package '${key}' from ${manifestPath}.`;
+    }
+  } else if (action === "create_local") {
+    const scaffold = createLocalPackageScaffold(options.package_id, options.content, nextFiles);
+    nextFiles[scaffold.filePath] = scaffold.content;
+    pkg.aliases = { ...(pkg.aliases || {}), [scaffold.alias]: scaffold.filePath };
+    nextFiles[manifestPath] = `${JSON.stringify(pkg, null, 2)}\n`;
+    message = `Created local editable package '${scaffold.alias}' at '${scaffold.filePath}'.`;
+  } else if (action === "add_font") {
+    const font = resolveCuratedFont(options.font_id || options.package_id);
+    if (!font) {
+      throw new Error(`Font '${options.font_id || options.package_id}' is not in the curated typography registry.`);
+    }
+    const existingFonts = Array.isArray(pkg.fonts) ? [...pkg.fonts] : [];
+    if (!existingFonts.includes(font.id)) {
+      if (existingFonts.length >= WORKSPACE_OS_LIMITS.maxFonts) {
+        throw new Error(`Maximum of ${WORKSPACE_OS_LIMITS.maxFonts} curated typography packs reached.`);
+      }
+      existingFonts.push(font.id);
+    }
+    pkg.fonts = existingFonts;
+    nextFiles[manifestPath] = `${JSON.stringify(pkg, null, 2)}\n`;
+    message = `Added curated typography pack '${font.id}' (${font.family}).`;
+  } else if (action === "remove_font") {
+    const font = resolveCuratedFont(options.font_id || options.package_id);
+    const id = font ? font.id : String(options.font_id || options.package_id || "").trim();
+    pkg.fonts = (Array.isArray(pkg.fonts) ? pkg.fonts : []).filter((f) => f !== id);
+    nextFiles[manifestPath] = `${JSON.stringify(pkg, null, 2)}\n`;
+    message = `Removed typography pack '${id}'.`;
+  } else {
+    throw new Error(`Unsupported package action '${action}'.`);
+  }
+
+  const analysis = validateAndAnalyzeWorkspaceRepo(nextFiles);
+  await persistWorkspaceOsFilesAndSnapshot(supabase, workspaceId, nextFiles, {
+    label: `Package: ${action}`,
+    authorType: "ai",
+    commitMessage: message,
+    isLkg: analysis.ok,
+  });
+
+  const inv = listWorkspacePackageInventory(nextFiles, options.query || "", options.category || "");
+  return {
+    success: true,
+    workspace_id: workspaceId,
+    action,
+    ...inv,
+    compiled_ok: analysis.ok,
+    message,
+  };
+}
+
+export async function listWorkspaceOsSnapshots(supabase, workspaceIdInput, options = {}) {
+  const workspaceId = await resolveWorkspaceId(supabase, workspaceIdInput);
+  const includeFiles = options.include_files === true;
+  const lkgOnly = options.lkg_only === true;
+  const limit = clampMcpLimit(
+    options.limit,
+    includeFiles ? MCP_LIMITS.workspaceSnapshotsWithFiles : MCP_LIMITS.workspaceSnapshots
+  );
+
+  let query = supabase
+    .from("workspace_source_snapshots")
+    .select(
+      includeFiles
+        ? "id, label, author_type, commit_message, is_lkg, created_at, files_jsonb"
+        : "id, label, author_type, commit_message, is_lkg, created_at"
+    )
+    .eq("workspace_id", workspaceId)
+    .order("created_at", { ascending: false })
+    .limit(limit);
+
+  if (lkgOnly) {
+    query = query.eq("is_lkg", true);
+  }
+
+  const { data: rows, error } = await query;
+  if (error) {
+    const code = error.code || "";
+    const msg = String(error.message || "");
+    if (code === "42P01" || (msg.includes("workspace_source_snapshots") && msg.includes("does not exist"))) {
+      return { success: true, workspace_id: workspaceId, count: 0, lkg_snapshot_id: null, snapshots: [] };
+    }
+    throw error;
+  }
+
+  const snapshots = (rows || []).map((row) => ({
+    id: row.id,
+    label: row.label,
+    author_type: row.author_type,
+    commit_message: row.commit_message || "",
+    is_lkg: Boolean(row.is_lkg),
+    created_at: row.created_at,
+    ...(includeFiles ? { files: row.files_jsonb || {} } : {}),
+  }));
+  const lkgRow = snapshots.find((s) => s.is_lkg) || null;
+
+  return {
+    success: true,
+    workspace_id: workspaceId,
+    count: snapshots.length,
+    lkg_snapshot_id: lkgRow ? lkgRow.id : null,
+    snapshots,
+  };
+}
+
+export async function restoreWorkspaceOsSnapshot(supabase, workspaceIdInput, options = {}) {
+  const workspaceId = await resolveWorkspaceId(supabase, workspaceIdInput);
+  const snapshotId = typeof options.snapshot_id === "string" ? options.snapshot_id.trim() : "";
+  const restoreLkg = options.restore_lkg === true;
+  const resetToStarter = options.reset_to_starter === true;
+
+  let restoredFiles = null;
+  let restoredLabel = "";
+  let restoredSnapshotId = null;
+
+  if (resetToStarter) {
+    restoredFiles = createStarterWorkspaceFiles(options.workspace_name || "Blueprint Workspace");
+    restoredLabel = "Frontier Starter Workspace";
+  } else if (snapshotId) {
+    const { data: snap, error } = await supabase
+      .from("workspace_source_snapshots")
+      .select("id, label, files_jsonb")
+      .eq("id", snapshotId)
+      .eq("workspace_id", workspaceId)
+      .single();
+    if (error || !snap) throw new Error(`Workspace OS snapshot '${snapshotId}' not found.`);
+    restoredFiles = snap.files_jsonb || {};
+    restoredLabel = snap.label || "Saved Snapshot";
+    restoredSnapshotId = snap.id;
+  } else if (restoreLkg) {
+    const { data: snaps, error } = await supabase
+      .from("workspace_source_snapshots")
+      .select("id, label, files_jsonb")
+      .eq("workspace_id", workspaceId)
+      .eq("is_lkg", true)
+      .order("created_at", { ascending: false })
+      .limit(1);
+    if (error || !snaps || snaps.length === 0) {
+      throw new Error("No Last-Known-Good (LKG) snapshot found for this workspace.");
+    }
+    restoredFiles = snaps[0].files_jsonb || {};
+    restoredLabel = snaps[0].label || "Last Known Good";
+    restoredSnapshotId = snaps[0].id;
+  } else {
+    throw new Error("Specify `snapshot_id`, `restore_lkg: true`, or `reset_to_starter: true`.");
+  }
+
+  const analysis = validateAndAnalyzeWorkspaceRepo(restoredFiles);
+  const { snapshotId: auditSnapId, removedCount } = await persistWorkspaceOsFilesAndSnapshot(
+    supabase,
+    workspaceId,
+    restoredFiles,
+    {
+      label: resetToStarter ? "Reset to Starter" : `Restored: ${restoredLabel}`,
+      authorType: "system",
+      commitMessage: resetToStarter
+        ? "Reset Workspace OS repository to Frontier starter seed"
+        : `Restored Workspace OS snapshot ${restoredSnapshotId || restoredLabel}`,
+      isLkg: analysis.ok,
+    }
+  );
+
+  return {
+    success: true,
+    workspace_id: workspaceId,
+    restored_snapshot_id: restoredSnapshotId || auditSnapId,
+    restored_label: restoredLabel,
+    file_count: Object.keys(restoredFiles).length,
+    removed_count: removedCount,
+    compiled_ok: analysis.ok,
+    message: `Restored Workspace OS repository to '${restoredLabel}' (${Object.keys(restoredFiles).length} files).`,
+  };
+}
+
 

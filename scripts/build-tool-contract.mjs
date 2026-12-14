@@ -60,13 +60,24 @@ async function loadContractModule() {
     const workDir = mkdtempSync(join(tmpdir(), "blueprint-tool-contract-"));
     try {
       const files = [
-        { src: "src/tools.ts", out: "tools.mjs", rewrites: [] },
+        { src: "src/limits.ts", out: "limits.mjs", rewrites: [] },
+        { src: "src/docs.ts", out: "docs.mjs", rewrites: [] },
+        {
+          src: "src/tools.ts",
+          out: "tools.mjs",
+          rewrites: [
+            ['from "./limits"', 'from "./limits.mjs"'],
+            ["from './limits'", "from './limits.mjs'"],
+          ],
+        },
         {
           src: "src/contract.ts",
           out: "contract.mjs",
           rewrites: [
             ['from "./tools"', 'from "./tools.mjs"'],
             ["from './tools'", "from './tools.mjs'"],
+            ['from "./docs"', 'from "./docs.mjs"'],
+            ["from './docs'", "from './docs.mjs'"],
           ],
         },
       ];
@@ -91,8 +102,13 @@ async function loadContractModule() {
   }
 }
 
-const { MCP_ADVERTISED_TOOLS, MCP_PROTOCOL_VERSION, MCP_SERVER_INFO } =
-  await loadContractModule();
+const {
+  MCP_ADVERTISED_TOOLS,
+  MCP_DOC_RESOURCES,
+  MCP_PROTOCOL_VERSION,
+  MCP_SERVER_INFO,
+  MCP_SERVER_INSTRUCTIONS,
+} = await loadContractModule();
 
 export const TOOL_CONTRACT_PATH = resolve(here, "../bin/tool-contract.json");
 
@@ -101,7 +117,9 @@ export function buildToolContract() {
   return {
     serverInfo: { name: MCP_SERVER_INFO.name, version: MCP_SERVER_INFO.version },
     protocolVersion: MCP_PROTOCOL_VERSION,
+    instructions: MCP_SERVER_INSTRUCTIONS,
     tools: MCP_ADVERTISED_TOOLS,
+    resources: MCP_DOC_RESOURCES,
   };
 }
 

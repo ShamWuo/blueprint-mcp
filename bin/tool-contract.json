@@ -1,19 +1,29 @@
 {
   "serverInfo": {
     "name": "blueprint-nexus-mcp",
-    "version": "0.1.0"
+    "version": "0.2.1"
   },
   "protocolVersion": "2024-11-05",
+  "instructions": "Blueprint Nexus (BKN) is a reactive epistemic Knowledge Graph + editable multi-file Workspace OS.\n1. ORIENTATION & SAFETY: Call `bkn_get_workspace_context` or `bkn_query_graph` first to inspect existing nodes, rules, decisions, variables, and pages. Before editing code or architecture, call `bkn_check_blast_radius` on the target file/entity to inspect governing Rules and active Decisions.\n2. GRAPH & REACTIVE STATE: Use `bkn_apply_patch` for batch node+edge creation, `bkn_create_node` for single nodes (labels: Rule, Decision, Insight, Concept, Goal, Task, Resource, Signal; node_class: entity, variable, file, document), and `bkn_mutate_variable` to increment/decrement/set/toggle/reset Variable nodes (which automatically fire `triggers` / `when_true` / `when_false` reactive edges).\n3. EDITABLE WORKSPACE OS (MULTI-FILE TYPESCRIPT/REACT): Every workspace has a full editable codebase (`package.json`, `src/Workspace.tsx`, `src/shell/*`, `src/surfaces/*`, `src/packages/*`, `src/styles/workspace.css`) built on platform `@blueprint-nexus/*` Kernel SDKs (no Tailwind CSS — style with `@blueprint-nexus/ui` and `src/styles/workspace.css` semantic tokens). Use `bkn_workspace_get_repo` to inspect files, `bkn_workspace_apply_patch` for atomic multi-file patches or hosted DeepSeek V4.1 Flash AI Architect edits, `bkn_workspace_validate` to compile/check security guardrails, `bkn_workspace_packages` to manage curated zero-egress libraries, fonts, and local `@workspace/*` packages, and `bkn_workspace_list_snapshots` / `bkn_workspace_restore_snapshot` for LKG Safe-Mode recovery. Read `blueprint://docs/workspace-os-sdk` before editing Workspace OS code.\n4. STANDALONE PAGES & SIDEBARS: `bkn_create_page`, `bkn_update_page`, and `bkn_set_sidebar` support TWO modes: (a) DIRECT CODE MODE — pass `html` (+ optional `css`, `js`) and OMIT `prompt` to persist your own HTML/CSS/Safe-JS immediately with zero server AI latency; (b) AI ARCHITECT MODE — pass `prompt` without `html`/`template_id` to have Blueprint's hosted View/Sidebar Architect generate it. Note: Standalone Pages/Sidebars run in a zero-egress sandbox with NO Tailwind CSS — write explicit CSS in `css` using semantic tokens and `.ws-*` design kit classes.\n5. READ THE SDK DOCS BEFORE WRITING UI CODE: Read MCP resources `blueprint://docs/workspace-os-sdk` (Workspace OS React/TSX SDK), `blueprint://docs/pages-and-sidebars-sdk` (HTML/CSS `window.nexus` SDK), and `blueprint://docs/bkn-graph-guide` (BKN graph & verification contract patterns).",
   "tools": [
     {
       "name": "bkn_list_workspaces",
       "description": "List all available workspaces in Blueprint Nexus with their node counts, descriptions, and modification timestamps.",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
       "inputSchema": {
         "type": "object",
         "properties": {
           "limit": {
-            "type": "number",
-            "description": "Maximum number of workspaces to return (default: 10)."
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "default": 50,
+            "description": "Maximum number of workspaces to return (default: 50, max: 200)."
           }
         }
       }
@@ -21,6 +31,12 @@
     {
       "name": "bkn_create_workspace",
       "description": "Create a new project workspace in Blueprint Nexus with automatic registration of ownership, workspace settings, documentation, and initial Knowledge Graph (BKN) nodes.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -126,6 +142,12 @@
     {
       "name": "bkn_query_graph",
       "description": "Search and retrieve nodes and edges from the workspace Knowledge Graph (BKN). Returns nodes, properties, and typed relationships.",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -142,8 +164,11 @@
             "description": "Optional category filter: 'Rule', 'Decision', 'Insight', 'Concept' (or execution types 'Goal', 'Task', 'Resource', 'Signal')."
           },
           "limit": {
-            "type": "number",
-            "description": "Max number of nodes to return (default: 50)."
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "default": 50,
+            "description": "Max number of nodes to return (default: 50, max: 200)."
           },
           "verbose": {
             "type": "boolean",
@@ -155,6 +180,12 @@
     {
       "name": "bkn_apply_patch",
       "description": "Create or update multiple BKN nodes (Variables, Logic gates, Rules with verification contracts, Tasks, Goals, Concepts) and wire typed/reactive edges between them in a single call.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -234,6 +265,12 @@
     {
       "name": "bkn_ingest_content",
       "description": "Universal Graph Ingestion engine. Analyzes raw unstructured text, application logs, specs, or code snippets, extracts entities and relationships, and automatically upserts them into the workspace Knowledge Graph.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -262,6 +299,12 @@
     {
       "name": "bkn_create_node",
       "description": "Explicitly create or update a single Knowledge Node in the workspace Knowledge Graph, optionally attaching an executable verification contract.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -311,6 +354,12 @@
     {
       "name": "bkn_link_nodes",
       "description": "Create a directed, typed edge between two existing nodes in the workspace Knowledge Graph.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -349,6 +398,12 @@
     {
       "name": "bkn_get_workspace_context",
       "description": "Fetch comprehensive context about the workspace, including executive summary, tech spec, open user stories, tasks, and key Knowledge Graph nodes.",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -370,6 +425,12 @@
     {
       "name": "bkn_push_telemetry",
       "description": "Stream runtime telemetry, errors, or application events from an external app directly into the workspace's activity and audit log.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -395,6 +456,12 @@
     {
       "name": "bkn_mutate_variable",
       "description": "Mutate a Variable Node (e.g. increment daily push-ups counter, toggle smart light switch, or reset state) in the workspace Knowledge Graph. Automatically evaluates and fires connected reactive edge triggers.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -434,6 +501,12 @@
     {
       "name": "bkn_delete_node",
       "description": "Delete or archive a node in the workspace Knowledge Graph (BKN) and sever all connected relationships.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -454,6 +527,12 @@
     {
       "name": "bkn_unlink_nodes",
       "description": "Delete a directed relationship (edge) between two nodes in the workspace Knowledge Graph.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -483,6 +562,12 @@
     {
       "name": "bkn_get_subgraph",
       "description": "Retrieve nodes scoped to a parent_uuid (or root if omitted) for fractal subgraph exploration.",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -500,6 +585,12 @@
     {
       "name": "bkn_get_related_nodes",
       "description": "List the nodes directly connected to one anchor node, with the relationship type and direction. Walks the graph outward from an entity so an agent can read its neighbourhood without pulling the whole workspace.",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -508,8 +599,11 @@
             "description": "Anchor node: its exact name or uuid."
           },
           "limit": {
-            "type": "number",
-            "description": "Max related nodes to return (default: 25)."
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "default": 25,
+            "description": "Max related nodes to return (default: 25, max: 200)."
           },
           "workspace_id": {
             "type": "string",
@@ -524,6 +618,12 @@
     {
       "name": "agent_traverse_node",
       "description": "Move an autonomous agent along a connected edge to a neighboring node, updating its topological location and streaming its traversal trail.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -548,6 +648,12 @@
     {
       "name": "bkn_emit_signal",
       "description": "Emit an active graph signal onto a target node or the workspace, broadcasting across the graph and alerting resident agents.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -608,6 +714,12 @@
     {
       "name": "bkn_resolve_signal",
       "description": "Mark an active graph signal as resolved, recording resolution notes and timestamps.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -628,6 +740,12 @@
     {
       "name": "bkn_list_signals",
       "description": "List active and unacknowledged signals for the workspace or a specific node, ordered by severity.",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -636,8 +754,11 @@
             "description": "Optional UUID of the node to filter signals for."
           },
           "limit": {
-            "type": "number",
-            "description": "Maximum number of signals to retrieve (default: 50)."
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "default": 50,
+            "description": "Maximum number of signals to retrieve (default: 50, max: 200)."
           },
           "workspace_id": {
             "type": "string",
@@ -648,13 +769,19 @@
     },
     {
       "name": "bkn_write_file",
-      "description": "Create or overwrite a file node in the workspace Knowledge Graph. Supports large text and code files (TypeScript, Python, JSON, Markdown, etc.).",
+      "description": "Create or overwrite a file node in the workspace Knowledge Graph (or prefix `path` with `workspace-os/` to edit a file inside the live Blueprint Workspace OS codebase). For atomic multi-file Workspace OS edits, package changes, or AI Architect refactors, prefer `bkn_workspace_apply_patch`.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
       "inputSchema": {
         "type": "object",
         "properties": {
           "path": {
             "type": "string",
-            "description": "Relative file path of the code or text file (e.g., 'src/app/page.tsx', 'package.json')."
+            "description": "Relative file path of the code or text file (e.g., 'src/app/page.tsx', 'package.json', or 'workspace-os/src/Workspace.tsx' to write directly to Workspace OS)."
           },
           "label": {
             "type": "string",
@@ -685,13 +812,19 @@
     },
     {
       "name": "bkn_read_file",
-      "description": "Read a file node's content and metadata from the workspace Knowledge Graph by path.",
+      "description": "Read a file node's content and metadata from the workspace Knowledge Graph by path (or prefix `path` with `workspace-os/` to read a Workspace OS source file).",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
       "inputSchema": {
         "type": "object",
         "properties": {
           "path": {
             "type": "string",
-            "description": "Relative file path or node name to retrieve (e.g., 'src/app/page.tsx')."
+            "description": "Relative file path or node name to retrieve (e.g., 'src/app/page.tsx' or 'workspace-os/src/Workspace.tsx')."
           },
           "workspace_id": {
             "type": "string",
@@ -705,7 +838,13 @@
     },
     {
       "name": "bkn_edit_file",
-      "description": "Surgically edit a file node's content using exact target string search-and-replace, avoiding full rewrites of large code files.",
+      "description": "Surgically edit a file node's content using exact target string search-and-replace, avoiding full rewrites of large code files (supports `workspace-os/<path>` for live Workspace OS source files).",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -739,13 +878,26 @@
     },
     {
       "name": "bkn_list_files",
-      "description": "List all file and code nodes in the workspace Knowledge Graph, with paths, languages, and size metrics.",
+      "description": "List all file and code nodes in the workspace Knowledge Graph, with paths, languages, and size metrics (pass `directory: 'workspace-os/'` to list Workspace OS source files, or use `bkn_workspace_get_repo`).",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
       "inputSchema": {
         "type": "object",
         "properties": {
           "directory": {
             "type": "string",
             "description": "Optional directory prefix to filter file paths (e.g., 'src/', 'components/')."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500,
+            "default": 200,
+            "description": "Maximum number of files to return (default: 200, max: 500)."
           },
           "workspace_id": {
             "type": "string",
@@ -757,6 +909,12 @@
     {
       "name": "bkn_verify_node",
       "description": "Execute a node's verification harness (command, eval script, file pattern, HTTP, or composite pipeline) to validate that active code satisfies the node's architectural invariants, rules, or contracts.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -787,6 +945,12 @@
     {
       "name": "bkn_verify_workspace",
       "description": "Scan and execute all executable verification contracts (rules, decisions, constraints) in the workspace to produce a comprehensive governance and invariant pass/fail report.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -799,8 +963,11 @@
             "description": "Optional label filter (e.g. 'Rule', 'Decision', 'Component'). Defaults to all nodes with verification contracts."
           },
           "limit": {
-            "type": "number",
-            "description": "Maximum number of nodes to verify (default: 20)."
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "default": 50,
+            "description": "Maximum number of contract-bearing nodes to verify (default: 50, max: 200)."
           }
         }
       }
@@ -808,6 +975,12 @@
     {
       "name": "bkn_list_integrations",
       "description": "List connected external SaaS integrations (Composio) for the workspace, their 1-turn action recipes (Gmail, Slack, GitHub, Linear, Notion, Google Calendar, etc.), and optionally search the 800+ app catalog.",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -833,6 +1006,12 @@
     {
       "name": "bkn_execute_integration",
       "description": "Execute an external SaaS integration action via Composio (e.g., 'GMAIL_FETCH_EMAILS', 'SLACK_SENDS_A_MESSAGE_TO_A_SLACK_CHANNEL', 'LINEAR_CREATE_LINEAR_ISSUE', 'GITHUB_CREATE_AN_ISSUE', or shorthands like 'gmail.send_email', 'slack.send_message', 'gmail.create_draft') with automatic parameter aliasing, #channel/team/repo resolution, and optional BKN Knowledge Graph ingestion.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -869,6 +1048,12 @@
     {
       "name": "bkn_connect_folder",
       "description": "Connect a local folder on disk to a Blueprint workspace so tools auto-resolve workspace_id and files can be synced into the workspace Knowledge Graph.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -911,6 +1096,12 @@
     {
       "name": "bkn_disconnect_folder",
       "description": "Disconnect a local folder from its Blueprint workspace mapping.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -927,6 +1118,12 @@
     {
       "name": "bkn_list_folders",
       "description": "List all local folders currently connected to Blueprint workspaces.",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
       "inputSchema": {
         "type": "object",
         "properties": {}
@@ -935,6 +1132,12 @@
     {
       "name": "bkn_sync_folder",
       "description": "Incrementally sync text and code files from a connected local folder into its Blueprint workspace Knowledge Graph (respecting .gitignore, .bknignore, and secret exclusions).",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -959,6 +1162,880 @@
           "path"
         ]
       }
+    },
+    {
+      "name": "bkn_create_page",
+      "description": "Create (or upsert) an interactive Workspace Page or widget bound to the Knowledge Graph. Two modes: (1) DIRECT CODE MODE — pass `html` (+ optional `css`, `js`) and omit `prompt` to save immediately with zero server AI latency; (2) AI ARCHITECT MODE — pass `prompt` without `html`/`template_id` to have Blueprint's hosted View Architect generate it. Read MCP resource `blueprint://docs/pages-and-sidebars-sdk` for the full `window.nexus` SDK, `.ws-*` design kit, declarative bindings, and CSS tokens.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "Title of the workspace page (max 120 chars)."
+          },
+          "workspace_id": {
+            "type": "string",
+            "description": "Optional target workspace UUID (defaults to active workspace)."
+          },
+          "html": {
+            "type": "string",
+            "description": "HTML body fragment using Blueprint's .ws-* design kit (.ws-view, .ws-app, .ws-card, .ws-btn, <i data-lucide=\"...\">) and declarative bindings (data-bkn-bind=\"var:<slug>.value\", data-bkn-repeat=\"label:Task|limit:20\", data-nexus-nav=\"page:<title>\", data-nexus-mutate=\"var:<slug>:increment:1\"). Forbidden: <script>, <style>, <iframe>, inline on*= handlers."
+          },
+          "css": {
+            "type": "string",
+            "description": "Optional scoped CSS. No Tailwind CSS is loaded in the zero-egress sandbox (utility classes like flex/gap-4/bg-* render unstyled); write explicit CSS rules using Blueprint semantic design tokens ONLY (var(--bg), var(--surface), var(--surface-elevated), var(--border), var(--accent), var(--on-accent), var(--text-primary), var(--text-muted)). Hardcoded #hex, rgb(), or named colors outside box-shadow fail validation."
+          },
+          "js": {
+            "type": "string",
+            "description": "Optional Safe Sandboxed JS (opaque-origin, network-zero iframe; no fetch/localStorage/alert/eval). Use window.nexus SDK: nexus.graph.{getNodes,getVariables,getEdges,onUpdate,mutateVariable,upsertNode,linkNodes,deleteNode}, nexus.docs.{list,get,create,update,delete,onUpdate}, nexus.pages.{list,get}, nexus.state.{get,set,getShared,setShared,onSharedChange}, nexus.bus.{emit,on}, nexus.nav.go, nexus.ui.{toast,confirm,copy,download}, nexus.workspace.run, nexus.ai.complete, nexus.http.{get,post}, nexus.integrations.{list,run}, nexus.packages.{list,has}. See resource `blueprint://docs/pages-and-sidebars-sdk`."
+          },
+          "packages": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional curated zero-egress sandbox packages to preload before Safe JS (max 6). Allowed: 'chart.js', 'd3', 'echarts', 'gsap', 'animejs', 'three', 'roughjs', 'canvas-confetti', 'katex', 'mermaid', 'prismjs', 'matter-js', 'tone', 'marked'."
+          },
+          "fonts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional curated self-hosted typography packs to preload (max 3). Allowed: 'instrument-serif', 'newsreader', 'fraunces', 'space-grotesk', 'syne', 'ibm-plex-mono'."
+          },
+          "prompt": {
+            "type": "string",
+            "description": "Natural-language description for AI generation. Only used on the hosted server when BOTH `html` and `template_id` are omitted; omit `prompt` when writing `html`/`css`/`js` directly."
+          },
+          "template_id": {
+            "type": "string",
+            "description": "Optional starter HTML+CSS page template ID."
+          },
+          "icon": {
+            "type": "string",
+            "description": "Optional Lucide icon name stored in the page manifest (e.g., 'layout-grid', 'activity', 'book-open')."
+          },
+          "view_kind": {
+            "type": "string",
+            "enum": [
+              "page",
+              "widget"
+            ],
+            "description": "Workspace view kind: 'page' (default) or 'widget'. Use bkn_set_sidebar to author sidebars."
+          },
+          "page_id": {
+            "type": "string",
+            "description": "Optional existing page UUID to update in place."
+          },
+          "upsert": {
+            "type": "boolean",
+            "description": "When true, updates an existing page in the workspace matching 'title' instead of creating a duplicate (default: false)."
+          }
+        },
+        "required": [
+          "title"
+        ]
+      }
+    },
+    {
+      "name": "bkn_list_pages",
+      "description": "List interactive Workspace Pages and views in the workspace (workspace_pages), with optional view_kind filtering and optional HTML/CSS/JS source inclusion.",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "description": "Optional target workspace UUID (defaults to active workspace)."
+          },
+          "view_kind": {
+            "type": "string",
+            "enum": [
+              "all",
+              "page",
+              "widget",
+              "sidebar"
+            ],
+            "description": "Filter returned views by kind (default: 'all')."
+          },
+          "include_source": {
+            "type": "boolean",
+            "description": "When true, includes full code_html, code_css, and code_js fields on each returned page (default: false)."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 50,
+            "description": "Maximum number of pages to return (default: 50, max: 100; when include_source is true, defaults to 10 and caps at 20 to keep responses bounded)."
+          }
+        }
+      }
+    },
+    {
+      "name": "bkn_update_page",
+      "description": "Update an existing Workspace Page by page_id or title — supports replacing HTML/CSS/JS directly, renaming, updating icon, applying surgical find-and-replace `edits`, or AI `prompt` refinement (when direct html/edits are omitted). See MCP resource `blueprint://docs/pages-and-sidebars-sdk` for the `window.nexus` SDK and CSS token rules.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page_id": {
+            "type": "string",
+            "description": "UUID of the workspace page to update (provide page_id or title)."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title of the workspace page to locate (or new title when page_id is also provided)."
+          },
+          "new_title": {
+            "type": "string",
+            "description": "Optional new title to rename the workspace page."
+          },
+          "workspace_id": {
+            "type": "string",
+            "description": "Optional target workspace UUID."
+          },
+          "html": {
+            "type": "string",
+            "description": "Replacement HTML body fragment (validated against HTML+CSS guardrails)."
+          },
+          "css": {
+            "type": "string",
+            "description": "Replacement scoped CSS (no Tailwind CSS in sandbox—write explicit CSS using Blueprint semantic var(--*) tokens; hardcoded #hex/rgb/named colors fail validation)."
+          },
+          "js": {
+            "type": "string",
+            "description": "Replacement Safe Sandboxed JS (pass empty string '' to remove JS)."
+          },
+          "packages": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional replacement list of curated sandbox packages (max 6): 'chart.js', 'd3', 'echarts', 'gsap', 'animejs', 'three', 'roughjs', 'canvas-confetti', 'katex', 'mermaid', 'prismjs', 'matter-js', 'tone', 'marked'."
+          },
+          "fonts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional replacement list of curated typography packs (max 3): 'instrument-serif', 'newsreader', 'fraunces', 'space-grotesk', 'syne', 'ibm-plex-mono'."
+          },
+          "icon": {
+            "type": "string",
+            "description": "Optional Lucide icon name to update in bindings_manifest."
+          },
+          "edits": {
+            "type": "array",
+            "description": "Optional list of surgical exact find-and-replace edits applied to the page's existing html, css, or js.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "target": {
+                  "type": "string",
+                  "enum": [
+                    "html",
+                    "css",
+                    "js"
+                  ]
+                },
+                "find": {
+                  "type": "string"
+                },
+                "replace": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "find",
+                "replace"
+              ]
+            }
+          },
+          "prompt": {
+            "type": "string",
+            "description": "Optional natural-language refinement instruction (used by the hosted AI View Architect when direct html/edits are omitted)."
+          }
+        }
+      }
+    },
+    {
+      "name": "bkn_delete_page",
+      "description": "Delete a Workspace Page by page_id or title and remove its mirrored Page node from the Knowledge Graph.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page_id": {
+            "type": "string",
+            "description": "UUID of the workspace page to delete (provide page_id or title)."
+          },
+          "title": {
+            "type": "string",
+            "description": "Exact or case-insensitive title of the workspace page to delete."
+          },
+          "workspace_id": {
+            "type": "string",
+            "description": "Optional target workspace UUID."
+          }
+        }
+      }
+    },
+    {
+      "name": "bkn_preview_page",
+      "description": "Render and visually inspect a Workspace Page (existing by page_id/title, or unsaved inline html/css/js/packages/fonts). Returns static design + interactivity diagnostics, live DOM geometry audit (overflow, clipped elements, zero-size media, runtime JS errors, loaded package globals), and a rendered PNG screenshot when headless Chromium is available.",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page_id": {
+            "type": "string",
+            "description": "UUID of an existing workspace page to preview."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title of an existing workspace page to preview (or label for an inline preview)."
+          },
+          "workspace_id": {
+            "type": "string",
+            "description": "Optional target workspace UUID."
+          },
+          "html": {
+            "type": "string",
+            "description": "Optional inline HTML fragment to preview before saving."
+          },
+          "css": {
+            "type": "string",
+            "description": "Optional inline CSS to preview."
+          },
+          "js": {
+            "type": "string",
+            "description": "Optional inline Safe JS to preview."
+          },
+          "packages": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional curated sandbox packages for inline preview."
+          },
+          "fonts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional curated font packs for inline preview."
+          },
+          "theme": {
+            "type": "string",
+            "enum": [
+              "dark",
+              "light"
+            ],
+            "description": "Color mode for rendering the preview (default: 'dark')."
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 360,
+            "maximum": 1920,
+            "description": "Viewport width in px (default: 1440)."
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 480,
+            "maximum": 1440,
+            "description": "Viewport height in px (default: 900)."
+          },
+          "full_page": {
+            "type": "boolean",
+            "description": "Capture full scrollable page height instead of viewport only (default: false)."
+          }
+        }
+      }
+    },
+    {
+      "name": "bkn_get_sidebar",
+      "description": "Read the workspace's active sidebar configuration — returns the editable HTML+CSS+Safe JS sidebar (or Blueprint Frontier baseline when uncustomized), available starter templates, and any classic structured sidebar layout.",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "description": "Optional target workspace UUID (defaults to active workspace)."
+          },
+          "include_source": {
+            "type": "boolean",
+            "description": "Whether to include full html/css/js source strings (default: true)."
+          }
+        }
+      }
+    },
+    {
+      "name": "bkn_set_sidebar",
+      "description": "Create, update, or customize the workspace sidebar. Modes: (1) DIRECT CODE — pass `html` (+ optional `css`, `js`) and omit `prompt` for instant custom code; (2) SURGICAL EDITS — pass `edits`; (3) NATIVE SLOTS/LAYOUT — pass `add_buttons`, `header_actions`, or `classic_layout`; (4) AI ARCHITECT — pass `prompt` without `html`/`template_id`; (5) RESET — pass `reset: true`. Read MCP resource `blueprint://docs/pages-and-sidebars-sdk` for `window.nexus` SDK, `.ws-sb-*` classes, and CSS token rules.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "description": "Optional target workspace UUID (defaults to active workspace)."
+          },
+          "title": {
+            "type": "string",
+            "description": "Sidebar title (max 120 chars)."
+          },
+          "template_id": {
+            "type": "string",
+            "description": "Optional starter HTML+CSS sidebar template ID (e.g., 'sidebar-agent-graph')."
+          },
+          "html": {
+            "type": "string",
+            "description": "Complete HTML fragment for the sidebar (uses .ws-sb, .ws-sb-btn, .ws-sb-btn-label, .ws-sb-badge, data-nexus-nav, data-nexus-mutate, data-bkn-bind). Forbidden: <script>, <style>, <iframe>, inline on*= handlers."
+          },
+          "css": {
+            "type": "string",
+            "description": "Scoped CSS for the sidebar (no Tailwind CSS in sandbox—write explicit CSS using Blueprint semantic design tokens ONLY: var(--bg), var(--surface), var(--border), var(--accent), var(--text-primary), etc.; no hardcoded #hex/rgb/named colors)."
+          },
+          "js": {
+            "type": "string",
+            "description": "Optional Safe Sandboxed JS using the window.nexus bridge (nexus.graph, nexus.pages, nexus.docs, nexus.state.getShared/setShared, nexus.bus, nexus.nav, nexus.ui). See resource `blueprint://docs/pages-and-sidebars-sdk`."
+          },
+          "prompt": {
+            "type": "string",
+            "description": "Natural-language sidebar design or refinement instruction for Blueprint's hosted Sidebar Architect (only used when direct `html`/`template_id`/`edits` are omitted)."
+          },
+          "add_buttons": {
+            "type": "array",
+            "description": "Inject one or more native Blueprint-styled buttons into the sidebar's agent actions slot.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "description": "Button label."
+                },
+                "icon": {
+                  "type": "string",
+                  "description": "Optional Lucide icon name."
+                },
+                "nav": {
+                  "type": "string",
+                  "description": "Navigation target (e.g., 'graph', 'docs', 'page:<uuid>')."
+                },
+                "page": {
+                  "type": "string",
+                  "description": "Shorthand Workspace Page UUID or title to navigate to."
+                },
+                "mutate": {
+                  "type": "string",
+                  "description": "BKN variable mutation spec (e.g., 'var:pushups:increment:10')."
+                },
+                "variable": {
+                  "type": "string",
+                  "description": "Shorthand BKN variable slug to increment by 1."
+                },
+                "prompt": {
+                  "type": "string",
+                  "description": "Optional Nexus AI prompt triggered on click."
+                },
+                "action": {
+                  "type": "string",
+                  "description": "Optional host action (e.g., 'search', 'refresh', 'new_chat')."
+                },
+                "badge": {
+                  "type": "string",
+                  "description": "Optional static badge text."
+                },
+                "bind_badge": {
+                  "type": "string",
+                  "description": "Optional BKN variable slug bound to the badge."
+                },
+                "variant": {
+                  "type": "string",
+                  "enum": [
+                    "default",
+                    "accent",
+                    "primary"
+                  ]
+                }
+              },
+              "required": [
+                "label"
+              ]
+            }
+          },
+          "edits": {
+            "type": "array",
+            "description": "Surgical exact find-and-replace edits applied to the active sidebar's html, css, or js.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "target": {
+                  "type": "string",
+                  "enum": [
+                    "html",
+                    "css",
+                    "js"
+                  ]
+                },
+                "find": {
+                  "type": "string"
+                },
+                "replace": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "find",
+                "replace"
+              ]
+            }
+          },
+          "header_actions": {
+            "type": "array",
+            "description": "Optional header action buttons (max 6) shown in the sidebar's top utility strip.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "icon": {
+                  "type": "string"
+                },
+                "target": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "label",
+                "target"
+              ]
+            }
+          },
+          "save_as_view": {
+            "type": "boolean",
+            "description": "When true, also persists a versioned sidebar snapshot in workspace_pages (view_kind='sidebar') and links workspace_appearance.sidebar_view_id (default: false)."
+          },
+          "classic_layout": {
+            "type": "object",
+            "description": "Optional structured classic sidebar layout ({ tabs, activeTabId, leftRailTabs, sections }) persisted to workspace_sidebar_layouts."
+          },
+          "reset": {
+            "type": "boolean",
+            "description": "When true, clears the custom HTML+CSS sidebar (sidebarHtmlCss: null) to restore Blueprint's default sidebar."
+          }
+        }
+      }
+    },
+    {
+      "name": "bkn_check_blast_radius",
+      "description": "Compute the 1-to-2 hop architectural blast radius for a file path, module, or entity before editing. Returns governing Rules, active Decisions, superseded ADRs (for archaeology without applying retired law), and impacted downstream nodes while quarantining unratified provisional proposals by default.",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string",
+            "description": "File path (e.g., 'packages/mcp-server/src/contract.ts'), table name, or architectural entity name to inspect."
+          },
+          "max_hops": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3,
+            "default": 2,
+            "description": "Traversal depth in hops (1 to 3, default: 2)."
+          },
+          "include_provisional": {
+            "type": "boolean",
+            "description": "Include unratified provisional agent proposals in governing rules/decisions (default: false; quarantined until ratified)."
+          },
+          "workspace_id": {
+            "type": "string",
+            "description": "Target workspace ID or name (optional; defaults to the authenticated or local workspace)."
+          }
+        },
+        "required": [
+          "target"
+        ]
+      }
+    },
+    {
+      "name": "bkn_workspace_get_repo",
+      "description": "Inspect the Blueprint Workspace OS editable multi-file TypeScript/React codebase (`src/Workspace.tsx`, Frontier sidebar, surfaces, components, local `@workspace/*` packages, CSS, and `package.json`). Read MCP resource `blueprint://docs/workspace-os-sdk` for the full `@blueprint-nexus/*` SDK and security rules.",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "description": "Optional target workspace UUID (defaults to active workspace)."
+          },
+          "path": {
+            "type": "string",
+            "description": "Optional single repo-relative file path (e.g. 'src/Workspace.tsx' or 'package.json') to read with full content."
+          },
+          "directory": {
+            "type": "string",
+            "description": "Optional directory prefix to filter listed files (e.g. 'src/surfaces/' or 'src/packages/')."
+          },
+          "include_content": {
+            "type": "boolean",
+            "description": "When true, includes full source content for each returned file (default: false when listing, always true when `path` is specified)."
+          },
+          "include_compile_check": {
+            "type": "boolean",
+            "description": "When true, also validates & compiles the repository and includes `compiled_ok` and `diagnostics` (default: false)."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 80,
+            "default": 80,
+            "description": "Maximum number of repository files to return (default: 80, max: 80)."
+          }
+        }
+      }
+    },
+    {
+      "name": "bkn_workspace_apply_patch",
+      "description": "Atomically modify the Blueprint Workspace OS multi-file repository in a single transaction, run the compile & zero-egress security gate, and record an immutable snapshot. Two modes: (1) DIRECT PATCH MODE — pass `operations` (`write`, `patch`, `delete`, `install_package`, `remove_package`); (2) AI ARCHITECT MODE (hosted) — pass `instruction` without `operations` to invoke DeepSeek V4.1 Flash with automatic compile verification and 1-pass self-repair. Read `blueprint://docs/workspace-os-sdk` first.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "description": "Optional target workspace UUID (defaults to active workspace)."
+          },
+          "operations": {
+            "type": "array",
+            "description": "Ordered list of atomic repository patch operations (write, patch, delete, install_package, remove_package). Provide `operations` or `instruction`.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "op": {
+                  "type": "string",
+                  "enum": [
+                    "write",
+                    "patch",
+                    "delete",
+                    "install_package",
+                    "remove_package"
+                  ],
+                  "description": "Operation type."
+                },
+                "path": {
+                  "type": "string",
+                  "description": "Repo-relative path for write/patch/delete (e.g., 'src/surfaces/FocusSurface.tsx')."
+                },
+                "content": {
+                  "type": "string",
+                  "description": "Full file contents for `op: 'write'`."
+                },
+                "find": {
+                  "type": "string",
+                  "description": "Exact substring to find for `op: 'patch'`."
+                },
+                "replace": {
+                  "type": "string",
+                  "description": "Replacement text for `op: 'patch'`."
+                },
+                "packageId": {
+                  "type": "string",
+                  "description": "Curated zero-egress sandbox package ID for `install_package`/`remove_package` (e.g., 'chart.js', 'd3', 'mermaid')."
+                }
+              },
+              "required": [
+                "op"
+              ]
+            }
+          },
+          "instruction": {
+            "type": "string",
+            "description": "Natural-language edit instruction for the hosted DeepSeek V4.1 Flash AI Workspace Architect (used when `operations` is omitted)."
+          },
+          "label": {
+            "type": "string",
+            "description": "Optional human-readable snapshot label (max 120 chars)."
+          },
+          "commit_message": {
+            "type": "string",
+            "description": "Optional commit summary stored on the snapshot (max 300 chars)."
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "When true, applies patches in memory and runs compile/security validation without persisting changes (default: false)."
+          },
+          "reject_on_compile_error": {
+            "type": "boolean",
+            "description": "When true (default), refuses to persist changes that fail compilation or security guardrails so the live workspace remains unbrickable."
+          }
+        }
+      }
+    },
+    {
+      "name": "bkn_workspace_validate",
+      "description": "Compile and validate the Workspace OS repository (or candidate `files` / `operations` overlay before saving) against Blueprint's zero-egress security guardrails, `package.json` schema, `@workspace/*` aliases, curated sandbox packages, and TSX bundling.",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "description": "Optional target workspace UUID (defaults to active workspace)."
+          },
+          "files": {
+            "type": "object",
+            "description": "Optional map of repo-relative path -> content to overlay onto the workspace repo before validating (not persisted)."
+          },
+          "operations": {
+            "type": "array",
+            "description": "Optional pending patch operations to test-compile on top of the current repo without persisting.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "op": {
+                  "type": "string",
+                  "enum": [
+                    "write",
+                    "patch",
+                    "delete",
+                    "install_package",
+                    "remove_package"
+                  ]
+                },
+                "path": {
+                  "type": "string"
+                },
+                "content": {
+                  "type": "string"
+                },
+                "find": {
+                  "type": "string"
+                },
+                "replace": {
+                  "type": "string"
+                },
+                "packageId": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "op"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "bkn_workspace_packages",
+      "description": "Inspect and manage Blueprint Workspace OS packages & typography packs: list `@blueprint-nexus/*` Kernel SDKs, local editable `@workspace/*` packages, installed curated libraries, and catalogs; install/remove curated zero-egress packages; scaffold new local `@workspace/<name>` packages; or add/remove self-hosted font packs.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "description": "Optional target workspace UUID (defaults to active workspace)."
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "list",
+              "install",
+              "remove",
+              "create_local",
+              "add_font",
+              "remove_font"
+            ],
+            "description": "Package operation to perform (default: 'list')."
+          },
+          "package_id": {
+            "type": "string",
+            "description": "Curated package ID for `install`/`remove` (e.g., 'chart.js', 'd3', 'echarts', 'mermaid', 'katex'), or local package name (e.g., 'streaks' or '@workspace/streaks') for `create_local`/`remove`."
+          },
+          "font_id": {
+            "type": "string",
+            "description": "Curated typography pack ID for `add_font`/`remove_font` ('instrument-serif', 'newsreader', 'fraunces', 'space-grotesk', 'syne', 'ibm-plex-mono')."
+          },
+          "content": {
+            "type": "string",
+            "description": "Optional initial TypeScript source code when `action` is 'create_local'."
+          },
+          "query": {
+            "type": "string",
+            "description": "Optional search filter when `action` is 'list'."
+          },
+          "category": {
+            "type": "string",
+            "description": "Optional catalog category filter when `action` is 'list' (e.g., 'viz', 'motion', '3d', 'diagrams', 'math')."
+          }
+        }
+      }
+    },
+    {
+      "name": "bkn_workspace_list_snapshots",
+      "description": "List saved Workspace OS snapshots and Last-Known-Good (LKG) checkpoints for version history inspection and Safe-Mode recovery.",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "description": "Optional target workspace UUID (defaults to active workspace)."
+          },
+          "lkg_only": {
+            "type": "boolean",
+            "description": "When true, returns only verified Last-Known-Good (LKG) snapshots (default: false)."
+          },
+          "include_files": {
+            "type": "boolean",
+            "description": "When true, includes the full file map for each snapshot (clamps limit to default 5, max 10; default: false)."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 40,
+            "default": 25,
+            "description": "Maximum number of snapshots to return (default: 25, max: 40; clamped to max 10 when include_files is true)."
+          }
+        }
+      }
+    },
+    {
+      "name": "bkn_workspace_restore_snapshot",
+      "description": "Roll back the Blueprint Workspace OS repository to a saved snapshot ID, restore the latest Last-Known-Good (LKG) Safe-Mode checkpoint (`restore_lkg: true`), or reset to the official Blueprint Frontier starter workspace (`reset_to_starter: true`).",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "description": "Optional target workspace UUID (defaults to active workspace)."
+          },
+          "snapshot_id": {
+            "type": "string",
+            "description": "UUID or ID of a previously saved snapshot to restore."
+          },
+          "restore_lkg": {
+            "type": "boolean",
+            "description": "When true, restores the most recent Last-Known-Good (is_lkg = true) snapshot."
+          },
+          "reset_to_starter": {
+            "type": "boolean",
+            "description": "When true, resets the workspace codebase back to Blueprint Nexus's official Frontier starter repository."
+          },
+          "workspace_name": {
+            "type": "string",
+            "description": "Optional display name used when seeding the starter repository (`reset_to_starter: true`)."
+          }
+        }
+      }
+    }
+  ],
+  "resources": [
+    {
+      "uri": "blueprint://docs/workspace-os-sdk",
+      "name": "Workspace OS SDK (@blueprint-nexus/*, @workspace/*, Multi-File TSX & LKG)",
+      "description": "Complete reference for inspecting, patching, validating, and extending editable multi-file Blueprint Workspace OS repositories via bkn_workspace_* tools.",
+      "mimeType": "text/markdown",
+      "text": "# Blueprint Workspace OS: Full-Workspace TypeScript & React SDK\n\nUse this reference when inspecting, patching, validating, or extending an editable Blueprint Workspace OS repository via `bkn_workspace_get_repo`, `bkn_workspace_apply_patch`, `bkn_workspace_validate`, `bkn_workspace_packages`, `bkn_workspace_list_snapshots`, and `bkn_workspace_restore_snapshot` (or `workspace-os/<path>` paths on `bkn_*_file`).\n\n---\n\n## 1. Repository Anatomy & Limits\n\nA Workspace OS repo is a real multi-file TypeScript/React codebase compiled in-memory with Sucrase and executed inside a zero-egress opaque-origin iframe (`connect-src 'none'`) backed by Last-Known-Good (LKG) Safe-Mode recovery:\n\n- `package.json` — Workspace manifest (`name`, `version`, `entry`, `dependencies`, `aliases`, `fonts`)\n- `src/Workspace.tsx` — Root React entry component (default export)\n- `src/shell/FrontierSidebar.tsx` — Editable Blueprint Frontier sidebar (42px icon rail + Home / Pages / Goals tabs + live inline trackers)\n- `src/surfaces/` — Editable workspace surfaces (`KnowledgeGraphSurface.tsx`, `AgentCockpitSurface.tsx`, `DocumentsSurface.tsx`, `PagesSurface.tsx`, or custom surfaces)\n- `src/packages/<name>/index.ts` — Local editable packages registered under `aliases` in `package.json` and imported as `@workspace/<name>`\n- `src/styles/workspace.css` — Custom CSS using Blueprint semantic design tokens ONLY\n\n**Limits:** Max 80 files, max 120 KB per file, max 1.2 MB total, max 6 curated sandbox packages, max 3 curated font packs. Allowed extensions: `.ts`, `.tsx`, `.js`, `.jsx`, `.css`, `.json`, `.md`.\n\n---\n\n## 2. First-Party Platform Packages (`@blueprint-nexus/*`)\n\nAlways available with zero installation:\n\n### `react`, `react-dom`, `react-dom/client`\nStandard React 18 hooks (`useState`, `useEffect`, `useMemo`, `useCallback`, `useRef`).\n\n### `@blueprint-nexus/bkn`\nReactive Knowledge Graph hooks and mutations synced live with the host workspace:\n- `useBknGraph()` — `{ workspaceName, nodes, edges, mutateVariable, createNode, linkNodes, queryNodes }`\n- `useBknVariables()` — live array of Variable nodes (`{ uuid, name, value, target, unit, properties }`)\n- `useBknVariable(nameOrUuid)` — single Variable lookup\n- `mutateVariable(target, \"increment\"|\"decrement\"|\"set\"|\"toggle\"|\"reset\", amount?)`\n- `createNode({ name, label, properties })`\n- `linkNodes({ sourceUuid, targetUuid, type })`\n- `queryNodes({ label?, nodeClass?, search? })`\n\n### `@blueprint-nexus/ui`\nOpaque-first matte Blueprint UI primitives driven by live Dark/Light CSS tokens:\n- Layout & containers: `Surface`, `Card`, `Stack`, `Row`, `Grid`, `EmptyState`\n- Controls & displays: `Button` (`variant: \"default\"|\"primary\"|\"ghost\"`, `size: \"sm\"|\"icon\"`), `Badge` (`variant: \"default\"|\"accent\"`), `Input`, `Textarea`, `ProgressBar`, `BottomExecutionPill`\n- Branding & icons: `BlueprintCubeLogo`, `Icon` (`home`, `flame`, `graph`, `file`, `plus`, `minus`, `check`, `sparkles`, `layers`, `code`, `rotate`, `folder`, `zap`, `activity`, `compass`, `settings`, `arrowUpRight`, `chevronDown`)\n\n### `@blueprint-nexus/shell`\nComposable workspace shell & host studio hooks:\n- `WorkspaceShell`, `SidebarFrame`, `TopBarFrame`, `SectionGroup`, `NavItem`, `NativeSurfaceCard`\n- `requestNativeSurface(\"graph\" | \"cockpit\" | \"documents\" | \"settings\" | \"integrations\")`\n- `openWorkspaceStudio(\"code\" | \"split\" | \"ai\" | \"packages\" | \"snapshots\")`\n\n### `@blueprint-nexus/agents`\nDocuments, scoped persistence, Nexus AI, and UI utilities:\n- `useWorkspaceDocs()` — `{ docs, createDoc({ title, content }), openDoc(docId) }`\n- `useWorkspaceState(key, initialValue)` — persisted `[value, setValue]` tuple\n- `useNexusAI()` — `{ complete(prompt, opts?), loading }`\n- `toast(message, ok?)`, `navigate(surface)`\n\n---\n\n## 3. Local `@workspace/*` Packages, Curated Libraries & Fonts\n\n- **Local editable packages:** Run `bkn_workspace_packages({ action: \"create_local\", package_id: \"streaks\" })` to scaffold `src/packages/streaks/index.ts` and register `\"@workspace/streaks\": \"src/packages/streaks/index.ts\"` in `package.json`.\n- **Curated zero-egress third-party libraries (max 6):** Install via `bkn_workspace_packages({ action: \"install\", package_id: \"chart.js\" })` or `{ op: \"install_package\", packageId: \"chart.js\" }` in `bkn_workspace_apply_patch`:\n  `chart.js`, `d3`, `echarts`, `gsap`, `animejs`, `three`, `roughjs`, `canvas-confetti`, `katex`, `mermaid`, `prismjs`, `matter-js`, `tone`, `marked`.\n- **Curated typography packs (max 3):** Add via `bkn_workspace_packages({ action: \"add_font\", font_id: \"space-grotesk\" })`:\n  `instrument-serif`, `newsreader`, `fraunces`, `space-grotesk`, `syne`, `ibm-plex-mono`.\n\n---\n\n## 4. Design System & Security Guardrails (Enforced by `bkn_workspace_validate`)\n\n- **No Tailwind CSS:** Workspace OS compiles TSX in-memory with Sucrase in a zero-egress sandbox without a Tailwind CSS compiler. Do **not** rely on Tailwind utility classes (`flex`, `gap-4`, `bg-slate-900`); style components with `@blueprint-nexus/ui` primitives (`Stack`, `Row`, `Grid`, `Card`, `Surface`) and explicit CSS in `src/styles/workspace.css`.\n- **Opaque-first matte surfaces & live Dark/Light theme sync:** Always style via semantic CSS custom properties (`var(--bg)`, `var(--surface)`, `var(--surface-inset)`, `var(--surface-elevated)`, `var(--surface-hover)`, `var(--border)`, `var(--border-subtle)`, `var(--border-strong)`, `var(--accent)`, `var(--accent-fg)`, `var(--on-accent)`, `var(--text-primary)`, `var(--text-secondary)`, `var(--text-muted)`, `var(--fg-emerald-400)`, `var(--fg-amber-400)`, `var(--fg-rose-400)`). Keep sidebar section headings Royal Blue (`var(--accent-fg)`), never cyan, and avoid translucent glass icon washes.\n- **Forbidden code APIs:** `eval`, the `Function` constructor, `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `localStorage`, `sessionStorage`, `indexedDB`, `document.cookie`, `window.top`, `window.parent`, `window.opener`, `dangerouslySetInnerHTML`, `alert`, `confirm`, `prompt`, and computed `window[\"eval\"]` escapes.\n- **Forbidden CSS rules:** `@import` and remote `url(https://...)`.\n- **Safe Editing Workflow:**\n  1. Call `bkn_workspace_get_repo()` to inspect files and `package.json`.\n  2. Call `bkn_workspace_apply_patch({ operations: [...] })` (or pass `instruction` on hosted endpoints for DeepSeek V4.1 Flash AI Architect mode). By default `reject_on_compile_error: true` prevents saving broken builds.\n  3. Every persisted change writes an immutable snapshot; if a runtime regression occurs, call `bkn_workspace_restore_snapshot({ restore_lkg: true })` to recover instantly.\n"
+    },
+    {
+      "uri": "blueprint://docs/pages-and-sidebars-sdk",
+      "name": "Pages & Sidebars SDK (window.nexus, .ws-* Design Kit, Bindings)",
+      "description": "Complete reference for authoring custom HTML+CSS+Safe JS Workspace Pages and Sidebars directly via bkn_create_page, bkn_update_page, and bkn_set_sidebar.",
+      "mimeType": "text/markdown",
+      "text": "# Blueprint Nexus: Workspace Pages & Sidebars SDK\n\nUse this reference when authoring custom HTML, CSS, and Safe Sandboxed JS via `bkn_create_page`, `bkn_update_page`, or `bkn_set_sidebar`.\n\n---\n\n## 1. Direct Code Mode vs. AI Architect Mode\n\n- **Direct Code Mode (Fast, deterministic):** Pass `html` (plus optional `css` and `js`) and **omit `prompt`**. Your code is validated and saved immediately with no server-side AI generation.\n- **AI Architect Mode (Hosted server only):** Pass `prompt` and omit `html` and `template_id`. Blueprint's hosted View/Sidebar Architect generates a validated HTML+CSS+JS view grounded in live workspace graph entities.\n\n---\n\n## 2. Sandbox & Security Guardrails (Validation Fails on Violation)\n\n- **Forbidden in `html`:** `<script>`, `<style>`, `<!DOCTYPE>`, `<html>`, `<head>`, `<body>`, `<iframe>`, `<object>`, `<embed>`, `<link>`, `<meta>`, `javascript:` URLs, and inline event handlers (`onclick=`, `onload=`, `onchange=`, `onsubmit=`, etc.).\n  - Put styles in `css` and interactive logic in `js` (using `addEventListener` or declarative `data-nexus-*` attributes).\n- **Forbidden in `css`:** `@import` or remote `url(https://...)`.\n- **Forbidden in `js`:** Your `js` runs inside an **opaque-origin, network-zero iframe** (no cookies, no parent DOM, no browser modals). Never call `eval`, the `Function` constructor, `fetch`, `XMLHttpRequest`, `WebSocket`, `alert`, `confirm`, `prompt`, `document.cookie`, `localStorage`, `sessionStorage`, `window.open`, or `window.top`.\n  - Use `window.nexus.http.*` for HTTPS requests, `window.nexus.state.*` for persistence, and `window.nexus.ui.toast()` / `window.nexus.ui.confirm()` for UI feedback.\n\n---\n\n## 3. Styling Rules: No Tailwind CSS & Semantic CSS Tokens Only\n\n- **No Tailwind CSS:** The zero-egress sandbox (`connect-src 'none'`) does **not** load Tailwind CSS or external CDNs like `cdn.tailwindcss.com`. Tailwind utility classes (e.g., `flex`, `gap-4`, `p-6`, `bg-slate-900`, `text-white`) will render **unstyled** unless you define them yourself. Always write explicit CSS rules in the `css` parameter or use the built-in `.ws-*` classes below.\n- **Zero Hardcoded Colors:** Hardcoded `#hex`, `rgb()/rgba()`, `hsl()/hsla()`, or named colors (`white`, `black`, `blue`, `red`) outside `box-shadow` **fail validation**. Always use Blueprint semantic CSS variables (without hex fallbacks inside `var(...)`):\n\n- **Surfaces & Borders:** `var(--bg)`, `var(--surface)`, `var(--surface-hover)`, `var(--surface-elevated)`, `var(--border)`, `var(--border-subtle)`, `var(--border-strong)`, `var(--form-field-bg)`, `var(--form-field-border)`\n- **Accent & Contrast:** `var(--accent)`, `var(--accent-hover)`, `var(--accent-fg)`, `var(--on-accent)`\n- **Text:** `var(--text-primary)`, `var(--text-secondary)`, `var(--text-muted)`, `var(--text-subtle)`, `var(--text-faint)`\n- **Status Accents:** `var(--fg-emerald-400)`, `var(--fg-amber-400)`, `var(--fg-rose-400)`, `var(--fg-blue-400)`, `var(--fg-purple-400)`\n\n---\n\n## 4. Built-in Design Kit & Icons\n\n- **Page Shells:** `.ws-view` (full-width scrollable dashboard/hub, `max-width: 1600px`) + `.ws-view-header`, or `.ws-app` (full-viewport app shell) + `.ws-app-split`, or `.ws-canvas` (freeform canvas).\n- **Components:** `.ws-card`, `.ws-btn`, `.ws-btn-primary`, `.ws-input`, `.ws-chip`, `.ws-chip-accent`, `.ws-progress-track`, `.ws-progress-fill`, `.ws-modal`, `.ws-prose`.\n- **Sidebar Classes:** `.ws-sb` (container), `.ws-sb-btn`, `.ws-sb-btn-label`, `.ws-sb-badge`.\n- **Lucide Icons:** Emit `<i data-lucide=\"file-text\"></i>` (or `<i data-ws-icon=\"layout-grid\"></i>`) in HTML or JS `innerHTML` — auto-hydrated to crisp inline SVGs.\n\n---\n\n## 5. Declarative Host Bindings (Zero-JS or Alongside JS)\n\n- **Scalar text:** `<span data-bkn-bind=\"var:pushups.value\">0</span>`\n  - Also supports: `.target`, `.unit`, `.percent`, `count:Task`, `graph.nodeCount`, `graph.edgeCount`, `docs.count`, `docs.folderCount`, `workspace.name`, `<span data-vm-bind=\"status\">ready</span>` (`fileCount`, `activeAgentCount`, `provider`).\n- **Repeaters:** `<div data-bkn-repeat=\"label:Task|limit:20\"><div>{{name}} ({{status}})</div></div>`\n  - Sources: `variables`, `docs`, `pages`, `label:Task`, `label:Goal`, `label:Concept`, `resurface`, `tensions`.\n  - Placeholders: `{{name}}`, `{{title}}`, `{{label}}`, `{{summary}}`, `{{preview}}`, `{{status}}`, `{{value}}`, `{{unit}}`, `{{target}}`, `{{percent}}`, `{{uuid}}`, `{{id}}`.\n  - Empty state: `data-bkn-empty=\"No tasks yet\"`.\n- **Click actions:**\n  - `data-nexus-nav=\"graph\"` | `\"pages\"` | `\"documents\"` | `\"chats\"` | `\"node:<uuid>\"` | `\"page:<uuidOrTitle>\"`\n  - `data-nexus-mutate=\"var:<slugOrUuid>:increment:1\"` (or `decrement`, `set`, `toggle`, `reset`)\n  - `data-nexus-action=\"agent.prompt:Summarize open tasks\"`\n- **Forms & Client Filtering:**\n  - `<form data-nexus-submit=\"bkn.upsert_node:Task\">` or `data-nexus-submit=\"var.increment:daily-pushups\"`\n  - `data-nexus-filter-input=\"group\"` + `data-nexus-filter-list=\"group\"`, `data-nexus-persist=\"unique-key\"`\n- **Host Widgets:**\n  - `<nexus-timer mode=\"countdown\" duration=\"1500\" label=\"Deep Work\" log-var=\"focus-minutes\" log-unit=\"minutes\" auto-log=\"true\"></nexus-timer>`\n  - `<nexus-clock format=\"datetime\" label=\"Clock\"></nexus-clock>`\n  - `<nexus-vm-preview port=\"3000\" path=\"/\" height=\"460\"></nexus-vm-preview>`\n\n---\n\n## 6. `window.nexus` JavaScript SDK\n\n### Graph (`nexus.graph`)\n- `nexus.graph.getNodes(label?)` — **synchronous** array of `{ uuid, name, label, summary, status, slug, value, target, unit, properties }`\n- `nexus.graph.getVariables()` — **synchronous** array of Variable nodes (`v.slug`, `v.value`, `v.target`, `v.unit`, `v.properties.current_value`)\n- `nexus.graph.getEdges(type?)` — **synchronous** array of `{ source_uuid, target_uuid, type, properties }`\n- `nexus.graph.onUpdate((snapshot) => { ... })` — live callback on graph updates\n- `await nexus.graph.mutateVariable(slugOrUuid, \"increment\"|\"decrement\"|\"set\"|\"toggle\"|\"reset\", { amount?, value?, unit? })`\n- `await nexus.graph.upsertNode({ name, label, description, properties })`\n- `await nexus.graph.linkNodes(sourceUuid, targetUuid, type?, snippet?)`\n- `await nexus.graph.deleteNode(uuid)`\n- `await nexus.graph.resetDay()`\n\n### Pages & Documents (`nexus.pages`, `nexus.docs`)\n- `nexus.pages.list()` — **synchronous** array of `{ id, title, icon, slug }`\n- `nexus.pages.get(idOrTitle)` — **synchronous** page lookup\n- `nexus.docs.list()` — **synchronous** array of `{ id, title, isFolder, parentId, pinned, slug, tags, preview, contentHtml, contentMarkdown, createdAt, updatedAt }`\n- `nexus.docs.get(idOrSlug)`\n- `await nexus.docs.create({ title, content?, isFolder?, parentId?, tags? })`\n- `await nexus.docs.update(id, { title?, content?, parentId?, pinned?, tags? })`\n- `await nexus.docs.delete(id)`\n- `nexus.docs.onUpdate((docs) => { ... })`\n- `nexus.docs.getActiveId()` / `await nexus.docs.setActive(id | null)` / `nexus.docs.onActiveChange((docId) => { ... })`\n\n### State & Cross-View Event Bus (`nexus.state`, `nexus.bus`)\n- `await nexus.state.get(key)` / `await nexus.state.set(key, value)` — per-view persistent state (up to 512KB)\n- `await nexus.state.getShared(key)` / `await nexus.state.setShared(key, value)` / `nexus.state.onSharedChange(({ key, value }) => { ... })` — synced live between Sidebar & Pages\n- `nexus.bus.emit(channel, data)` / `nexus.bus.on(channel, (data) => { ... })` — real-time cross-view event bus\n\n### Navigation & UI (`nexus.nav`, `nexus.ui`, `nexus.icons`, `nexus.charts`, `nexus.markdown`)\n- `nexus.nav.go(\"graph\" | \"pages\" | \"documents\" | \"chats\" | \"node:<uuid>\" | \"page:<uuidOrTitle>\")`\n- `nexus.nav.getActiveRoute()`\n- `nexus.ui.toast(message)`\n- `await nexus.ui.confirm(message, { title?, confirmLabel?, cancelLabel? })`\n- `nexus.ui.chime(\"done\" | \"tick\" | \"alert\")`\n- `await nexus.ui.copy(text)` — clipboard copy\n- `await nexus.ui.download({ filename, content, mimeType })`\n- `nexus.icons.svg(name, size)` — returns raw `<svg>...</svg>` HTML string\n- `nexus.charts.bar(items, { width?, height? })` / `nexus.charts.sparkline(values, { width?, height? })` — returns SVG strings\n- `nexus.markdown.toHtml(md)` / `nexus.markdown.fromHtml(elOrHtml)` / `nexus.markdown.toLatex(title, md)`\n\n### AI, Workspace Operations, HTTP & Integrations\n- `await nexus.agent.ask(prompt)` — user-triggered prompt to Nexus AI (only invoke on explicit click/submit)\n- `await nexus.ai.complete(prompt, { systemPrompt?, json?, maxTokens? })` — returns `{ ok, text, json }`\n- `await nexus.workspace.listOperations()` / `await nexus.workspace.run(operationId, params)`\n- `await nexus.http.get(url, { headers?, timeoutMs? })` / `await nexus.http.post(url, body, { headers?, timeoutMs? })` / `await nexus.http.request({ url, method?, headers?, body?, timeoutMs? })` — SSRF-safe server proxy returning `{ ok, status, statusText, contentType, json, text }`\n- `await nexus.integrations.list(query?)` / `await nexus.integrations.run(action, params?, { connectionId? })`\n- `await nexus.sandbox.runScript({ code?, scriptPath?, inputs? })`\n- `await nexus.blueprint.searchWorkspaces(opts)` / `getWorkspacePreview(id)` / `forkWorkspace(id, opts)` / `openWorkspace(id, view)` / `listTemplates(query?)`\n- `nexus.packages.list()` / `nexus.packages.has(id)` — inspect preloaded curated sandbox packages\n\n## 5. Curated Zero-Egress Sandbox Packages & Typography Packs\nPass `packages: [...]` (max 6) and/or `fonts: [...]` (max 3) to `bkn_create_page` or `bkn_update_page`. All assets are served from Blueprint's own origin (`/api/sandbox-libs/*`, `/api/sandbox-fonts/*`) with `connect-src 'none'` preserved:\n- **Data Viz:** `chart.js` (`Chart`), `d3` (`d3`), `echarts` (`echarts`)\n- **Motion:** `gsap` (`gsap`), `animejs` (`anime`)\n- **3D & Canvas:** `three` (`THREE`), `roughjs` (`rough`), `canvas-confetti` (`confetti`)\n- **Math, Diagrams & Code:** `katex` (`katex`), `mermaid` (`mermaid`), `prismjs` (`Prism`), `marked` (`marked`)\n- **Physics & Audio:** `matter-js` (`Matter`), `tone` (`Tone`)\n- **Typography Packs:** `instrument-serif` (`--font-display`), `newsreader` (`--font-serif`), `fraunces` (`--font-display`), `space-grotesk` (`--font-display`), `syne` (`--font-display`), `ibm-plex-mono` (`--font-mono`)\n\n## 6. Visual Feedback Loop (`bkn_preview_page`) & Anti-Slop Craft\n- After creating or updating a page, call `bkn_preview_page({ page_id })` (or pass inline `html`/`css`/`js`/`packages`/`fonts`) to inspect rendered PNG screenshots, horizontal overflow, clipped elements, zero-size canvases, loaded package globals, and runtime errors.\n- Avoid the generic AI dashboard template (4-KPI bento + bordered 2-column card stack + pulsing LIVE dots + micro-dot grids). Choose an intentional compositional mode: Editorial Broadsheet, Swiss Typographic Index, Split-Pane Workbench (`.ws-app`), or Spatial Canvas (`.ws-canvas`).\n"
+    },
+    {
+      "uri": "blueprint://docs/bkn-graph-guide",
+      "name": "BKN Graph, Reactive Variables & Verification Guide",
+      "description": "Reference for BKN node labels, node_class, typed/reactive edges, executable verification contracts, and blast-radius checks.",
+      "mimeType": "text/markdown",
+      "text": "# Blueprint Knowledge Network (BKN): Graph, Variables & Verification Guide\n\n## 1. Node Taxonomy\n- **Epistemic Labels:** `Rule`, `Decision`, `Insight`, `Concept`\n- **Execution Labels:** `Goal`, `Task`, `Resource`, `Signal`\n- **Operational `node_class`:**\n  - `entity` (default): passive concept, rule, decision, task, or goal\n  - `variable`: stateful counter/toggle/metric mutated via `bkn_mutate_variable`\n  - `file`: codebase file node linked to architecture rules/decisions\n  - `document`: rich-text workspace document\n\n## 2. Typed & Reactive Edges (`bkn_link_nodes`, `bkn_apply_patch`)\n- **Governance & Architecture:** `governs`, `decided_by`, `supports`, `conflicts_with`, `implements`, `supersedes`, `aligns`, `requires`, `blocks`, `references`\n- **Reactive Logic:** `triggers`, `when_true`, `when_false` (evaluated automatically when a connected Variable node is mutated via `bkn_mutate_variable`)\n\n## 3. Executable Verification Contracts (`verification` on `bkn_create_node` / `bkn_apply_patch`)\nAttach runnable checks to `Rule` or `Decision` nodes and execute them with `bkn_verify_node` or `bkn_verify_workspace`:\n- `command`: shell command (e.g. `npm run typecheck`)\n- `file_pattern`: regex/substring invariant across matching files\n- `http`: HTTP endpoint health/status check\n- `eval`: JS expression check\n- `composite`: array of sub-specs\n\n## 4. Pre-Edit Safety (`bkn_check_blast_radius`)\nBefore editing a file, schema, or module, call `bkn_check_blast_radius({ target: \"path/or/entity\" })` to retrieve 1–2 hop governing `Rule`s, active `Decision`s, superseded ADRs, and impacted downstream nodes. Unratified provisional proposals are quarantined by default (`include_provisional: false`).\n"
     }
   ]
 }

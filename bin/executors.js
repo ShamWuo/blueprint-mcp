@@ -45,17 +45,35 @@ import {
   verifyWorkspace,
   listIntegrations,
   executeIntegration,
+  createWorkspacePage,
+  listWorkspacePages,
+  updateWorkspacePage,
+  deleteWorkspacePage,
+  getWorkspaceSidebar,
+  setWorkspaceSidebar,
+  checkBlastRadius,
+  getWorkspaceOsRepo,
+  applyWorkspaceOsPatch,
+  validateWorkspaceOsRepo,
+  manageWorkspaceOsPackages,
+  listWorkspaceOsSnapshots,
+  restoreWorkspaceOsSnapshot,
 } from "./core.js";
 import {
   connectFolder,
   disconnectFolder,
+  initLocalBpwWorkspace,
   listConnectedFolders,
   syncFolderToWorkspace,
+  syncLocalBpwWorkspace,
 } from "./folder-bridge.js";
+import { createStarterWorkspaceFiles } from "./workspace-os.js";
+import { serializeGraph } from "./graph-format.generated.js";
+import { checkHtmlCssGuardrails } from "./ui-views.js";
 
 /** Every advertised tool, in contract order. */
 export const LOCAL_ADVERTISED_EXECUTORS = {
-  bkn_list_workspaces: (supabase, args = {}) => listWorkspaces(supabase, args.limit || 10),
+  bkn_list_workspaces: (supabase, args = {}) => listWorkspaces(supabase, args.limit),
 
   bkn_create_workspace: (supabase, args = {}) =>
     createWorkspace(supabase, args.name, args.description, {
@@ -71,7 +89,7 @@ export const LOCAL_ADVERTISED_EXECUTORS = {
     }),
 
   bkn_query_graph: (supabase, args = {}) =>
-    queryGraph(supabase, args.workspace_id, args.query, args.label, args.limit || 50, Boolean(args.verbose)),
+    queryGraph(supabase, args.workspace_id, args.query, args.label, args.limit, Boolean(args.verbose)),
 
   bkn_ingest_content: (supabase, args = {}) =>
     ingestContent(
@@ -87,7 +105,7 @@ export const LOCAL_ADVERTISED_EXECUTORS = {
       supabase,
       args.workspace_id,
       args.node ?? args.node_identifier ?? args.node_name ?? args.node_uuid,
-      args.limit || 25
+      args.limit
     ),
 
   bkn_create_node: (supabase, args = {}) =>
@@ -183,7 +201,7 @@ export const LOCAL_ADVERTISED_EXECUTORS = {
     resolveSignal(supabase, args.signal_uuid || args.signal_id, args.resolution_note || ""),
 
   bkn_list_signals: (supabase, args = {}) =>
-    listSignals(supabase, args.workspace_id, args.target_node_uuid ?? null, args.limit ?? 50),
+    listSignals(supabase, args.workspace_id, args.target_node_uuid ?? null, args.limit),
 
   bkn_write_file: (supabase, args = {}) =>
     writeFileNode(
@@ -210,7 +228,7 @@ export const LOCAL_ADVERTISED_EXECUTORS = {
     ),
 
   bkn_list_files: (supabase, args = {}) =>
-    listFileNodes(supabase, args.workspace_id, args.directory),
+    listFileNodes(supabase, args.workspace_id, args.directory, args.limit),
 
   bkn_verify_node: (supabase, args = {}) =>
     verifyNode(
@@ -226,7 +244,7 @@ export const LOCAL_ADVERTISED_EXECUTORS = {
       supabase,
       args.workspace_id,
       args.label || null,
-      args.limit || 20
+      args.limit
     ),
 
   bkn_list_integrations: (supabase, args = {}) =>
@@ -283,6 +301,78 @@ export const LOCAL_ADVERTISED_EXECUTORS = {
           fileArgs.language
         ),
     }),
+
+  bkn_create_page: (supabase, args = {}) =>
+    createWorkspacePage(supabase, args.workspace_id, args),
+
+  bkn_list_pages: (supabase, args = {}) =>
+    listWorkspacePages(supabase, args.workspace_id, args),
+
+  bkn_update_page: (supabase, args = {}) =>
+    updateWorkspacePage(supabase, args.workspace_id, args),
+
+  bkn_delete_page: (supabase, args = {}) =>
+    deleteWorkspacePage(supabase, args.workspace_id, args),
+
+  bkn_preview_page: async (_supabase, args = {}) => {
+    const html = typeof args.html === "string" ? args.html : "";
+    const css = typeof args.css === "string" ? args.css : "";
+    const js = typeof args.js === "string" ? args.js : "";
+    const title = typeof args.title === "string" && args.title.trim() ? args.title.trim() : "Preview Page";
+    const packages = Array.isArray(args.packages) ? args.packages : [];
+    const fonts = Array.isArray(args.fonts) ? args.fonts : [];
+    const guardrail = html.trim() ? checkHtmlCssGuardrails({ html, css, js }) : { ok: true };
+    return {
+      success: guardrail.ok,
+      page_id: args.page_id || null,
+      title,
+      workspace_id: args.workspace_id || "default",
+      packages,
+      fonts,
+      guardrail_error: guardrail.ok ? null : guardrail.error,
+      static_design_issues: [],
+      static_design_warnings: [],
+      interactivity_errors: [],
+      interactivity_warnings: [],
+      visual_capture_available: false,
+      visual_capture_error:
+        "Visual screenshot preview runs on the hosted MCP endpoint (/api/mcp/messages) with Chromium enabled.",
+      dom_audit: null,
+    };
+  },
+
+  bkn_get_sidebar: (supabase, args = {}) =>
+    getWorkspaceSidebar(supabase, args.workspace_id, args),
+
+  bkn_set_sidebar: (supabase, args = {}) =>
+    setWorkspaceSidebar(supabase, args.workspace_id, args),
+
+  bkn_check_blast_radius: (supabase, args = {}) =>
+    checkBlastRadius(
+      supabase,
+      args.workspace_id,
+      args.target,
+      args.max_hops,
+      args.include_provisional === true
+    ),
+
+  bkn_workspace_get_repo: (supabase, args = {}) =>
+    getWorkspaceOsRepo(supabase, args.workspace_id, args),
+
+  bkn_workspace_apply_patch: (supabase, args = {}) =>
+    applyWorkspaceOsPatch(supabase, args.workspace_id, args),
+
+  bkn_workspace_validate: (supabase, args = {}) =>
+    validateWorkspaceOsRepo(supabase, args.workspace_id, args),
+
+  bkn_workspace_packages: (supabase, args = {}) =>
+    manageWorkspaceOsPackages(supabase, args.workspace_id, args),
+
+  bkn_workspace_list_snapshots: (supabase, args = {}) =>
+    listWorkspaceOsSnapshots(supabase, args.workspace_id, args),
+
+  bkn_workspace_restore_snapshot: (supabase, args = {}) =>
+    restoreWorkspaceOsSnapshot(supabase, args.workspace_id, args),
 };
 
 /** Callable but unadvertised, in both modes (see `MCP_EXTRA_TOOL_EXECUTORS`). */
@@ -325,6 +415,89 @@ export const LOCAL_REPO_TOOL_EXECUTORS = {
       args.test_plans,
       args.files_to_modify || []
     ),
+
+  bkn_workspace_init_local: async (supabase, args = {}) => {
+    const folderPath = args.path || process.cwd();
+    const workspaceId = args.workspace_id || process.env.BLUEPRINT_WORKSPACE_ID || "local";
+    const workspaceName = args.workspace_name || "Blueprint Workspace";
+    let files = createStarterWorkspaceFiles(workspaceName, { workspaceId });
+    let graphFiles = {};
+
+    if (supabase && workspaceId !== "local") {
+      try {
+        const repo = await getWorkspaceOsRepo(supabase, workspaceId, { include_content: true });
+        if (repo && Array.isArray(repo.files) && repo.files.length > 0) {
+          files = Object.fromEntries(repo.files.map((f) => [f.path, f.content ?? ""]));
+        }
+        const [{ data: nodes }, { data: edges }] = await Promise.all([
+          supabase.from("bkn_nodes").select("*").eq("blueprint_id", workspaceId).or("is_archived.is.null,is_archived.eq.false"),
+          supabase.from("bkn_edges").select("*").eq("blueprint_id", workspaceId),
+        ]);
+        const serialized = serializeGraph(nodes || [], edges || [], {
+          workspace: workspaceName,
+          blueprintId: workspaceId,
+          dir: "bpw/knowledge-graph",
+        });
+        graphFiles = Object.fromEntries(serialized.files.map((f) => [f.path, f.content]));
+      } catch {
+        // Fall back to starter files cleanly in offline mode
+      }
+    }
+
+    return initLocalBpwWorkspace({
+      folderPath,
+      workspaceId,
+      files,
+      graphFiles,
+      overwrite: args.overwrite === true,
+    });
+  },
+
+  bkn_workspace_sync_local: async (supabase, args = {}) => {
+    const folderPath = args.path || process.cwd();
+    const workspaceId = args.workspace_id || process.env.BLUEPRINT_WORKSPACE_ID || "local";
+    const workspaceName = args.workspace_name || "Blueprint Workspace";
+    let onlineFiles = createStarterWorkspaceFiles(workspaceName, { workspaceId });
+
+    if (supabase && workspaceId !== "local") {
+      const repo = await getWorkspaceOsRepo(supabase, workspaceId, { include_content: true });
+      const codeMap = Object.fromEntries((repo?.files || []).map((f) => [f.path, f.content ?? ""]));
+      const [{ data: nodes }, { data: edges }] = await Promise.all([
+        supabase.from("bkn_nodes").select("*").eq("blueprint_id", workspaceId).or("is_archived.is.null,is_archived.eq.false"),
+        supabase.from("bkn_edges").select("*").eq("blueprint_id", workspaceId),
+      ]);
+      const serialized = serializeGraph(nodes || [], edges || [], {
+        workspace: workspaceName,
+        blueprintId: workspaceId,
+        dir: "bpw/knowledge-graph",
+      });
+      const graphMap = Object.fromEntries(serialized.files.map((f) => [f.path, f.content]));
+      onlineFiles = { ...codeMap, ...graphMap };
+    }
+
+    return syncLocalBpwWorkspace({
+      folderPath,
+      workspaceId,
+      direction: args.direction || "bidirectional",
+      dryRun: args.dry_run === true,
+      onlineFiles,
+      writeOnlineFilesFn:
+        supabase && workspaceId !== "local"
+          ? async (codeFiles, changedPaths) => {
+              const operations = changedPaths
+                .filter((p) => Object.prototype.hasOwnProperty.call(codeFiles, p))
+                .map((p) => ({ op: "write", path: p, content: codeFiles[p] }));
+              if (operations.length > 0) {
+                await applyWorkspaceOsPatch(supabase, workspaceId, {
+                  operations,
+                  label: "CLI Local bpw/ Sync",
+                  commit_message: `Pushed ${operations.length} file(s) from local bpw/`,
+                });
+              }
+            }
+          : undefined,
+    });
+  },
 };
 
 /** Everything this bundle can execute, advertised or not. */

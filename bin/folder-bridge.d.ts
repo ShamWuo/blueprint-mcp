@@ -102,3 +102,47 @@ export function syncFolderToWorkspace(options: {
   ignored_or_skipped: Array<{ path: string; reason: string; size_bytes?: number }>;
   errors: Array<{ path: string; error: string }>;
 }>;
+
+export const BPW_DIR_NAME: string;
+export const BPW_SYNC_STATE_FILE: string;
+
+export function initLocalBpwWorkspace(options: {
+  folderPath: string;
+  workspaceId?: string;
+  files?: Record<string, string>;
+  graphFiles?: Record<string, string>;
+  overwrite?: boolean;
+}): Promise<{
+  success: boolean;
+  project_root: string;
+  bpw_dir: string;
+  workspace_id: string;
+  written_count: number;
+  skipped_count: number;
+  written_files: string[];
+  skipped_files: string[];
+  message: string;
+}>;
+
+export function syncLocalBpwWorkspace(options: {
+  folderPath: string;
+  workspaceId?: string;
+  direction?: "bidirectional" | "pull" | "push";
+  dryRun?: boolean;
+  onlineFiles?: Record<string, string>;
+  writeOnlineFilesFn?: (codeFiles: Record<string, string>, changedPaths: string[]) => Promise<unknown>;
+  syncGraphFilesFn?: (graphFiles: Record<string, string>, changedPaths: string[]) => Promise<unknown>;
+}): Promise<{
+  success: boolean;
+  dry_run: boolean;
+  project_root: string;
+  bpw_dir: string;
+  workspace_id: string;
+  direction: string;
+  written_local: string[];
+  deleted_local: string[];
+  pushed_online: string[];
+  deleted_online: string[];
+  conflicts: string[];
+  message: string;
+}>;

@@ -1,6 +1,8 @@
+export * from "./limits";
 export * from "./tools";
 export * from "./contract";
 export * from "./handler";
+import { MCP_LIMITS } from "./limits";
 
 export interface BlueprintClientOptions {
   apiKey: string;
@@ -51,7 +53,7 @@ export class BlueprintMCPClient {
     return this.request("tools/call", { name, arguments: args });
   }
 
-  async listWorkspaces(limit: number = 10) {
+  async listWorkspaces(limit: number = MCP_LIMITS.listWorkspaces.default) {
     return this.callTool("bkn_list_workspaces", { limit });
   }
 
@@ -59,7 +61,7 @@ export class BlueprintMCPClient {
     return this.callTool("bkn_create_workspace", { name, description, ...options });
   }
 
-  async queryGraph(query?: string, label?: string, limit: number = 50) {
+  async queryGraph(query?: string, label?: string, limit: number = MCP_LIMITS.queryGraph.default) {
     return this.callTool("bkn_query_graph", { query, label, limit });
   }
 
@@ -263,6 +265,253 @@ export class BlueprintMCPClient {
       workspace_id: options?.workspaceId,
       dry_run: options?.dryRun,
       force: options?.force,
+    });
+  }
+
+  async createPage(options: {
+    title: string;
+    workspaceId?: string;
+    html?: string;
+    css?: string;
+    js?: string;
+    prompt?: string;
+    templateId?: string;
+    icon?: string;
+    viewKind?: "page" | "widget";
+    pageId?: string;
+    upsert?: boolean;
+  }) {
+    return this.callTool("bkn_create_page", {
+      title: options.title,
+      workspace_id: options.workspaceId,
+      html: options.html,
+      css: options.css,
+      js: options.js,
+      prompt: options.prompt,
+      template_id: options.templateId,
+      icon: options.icon,
+      view_kind: options.viewKind,
+      page_id: options.pageId,
+      upsert: options.upsert,
+    });
+  }
+
+  async listPages(options?: {
+    workspaceId?: string;
+    viewKind?: "all" | "page" | "widget" | "sidebar";
+    includeSource?: boolean;
+    limit?: number;
+  }) {
+    return this.callTool("bkn_list_pages", {
+      workspace_id: options?.workspaceId,
+      view_kind: options?.viewKind,
+      include_source: options?.includeSource,
+      limit: options?.limit,
+    });
+  }
+
+  async updatePage(options: {
+    pageId?: string;
+    title?: string;
+    newTitle?: string;
+    workspaceId?: string;
+    html?: string;
+    css?: string;
+    js?: string;
+    icon?: string;
+    edits?: Array<{ target?: "html" | "css" | "js"; find: string; replace: string }>;
+    prompt?: string;
+  }) {
+    return this.callTool("bkn_update_page", {
+      page_id: options.pageId,
+      title: options.title,
+      new_title: options.newTitle,
+      workspace_id: options.workspaceId,
+      html: options.html,
+      css: options.css,
+      js: options.js,
+      icon: options.icon,
+      edits: options.edits,
+      prompt: options.prompt,
+    });
+  }
+
+  async deletePage(options: { pageId?: string; title?: string; workspaceId?: string }) {
+    return this.callTool("bkn_delete_page", {
+      page_id: options.pageId,
+      title: options.title,
+      workspace_id: options.workspaceId,
+    });
+  }
+
+  async getSidebar(options?: { workspaceId?: string; includeSource?: boolean }) {
+    return this.callTool("bkn_get_sidebar", {
+      workspace_id: options?.workspaceId,
+      include_source: options?.includeSource,
+    });
+  }
+
+  async setSidebar(options: {
+    workspaceId?: string;
+    title?: string;
+    templateId?: string;
+    html?: string;
+    css?: string;
+    js?: string;
+    prompt?: string;
+    addButtons?: Array<{
+      label: string;
+      icon?: string;
+      nav?: string;
+      page?: string;
+      mutate?: string;
+      variable?: string;
+      prompt?: string;
+      action?: string;
+      badge?: string;
+      bind_badge?: string;
+      variant?: "default" | "accent" | "primary";
+    }>;
+    edits?: Array<{ target?: "html" | "css" | "js"; find: string; replace: string }>;
+    headerActions?: Array<{
+      id: string;
+      label: string;
+      description?: string;
+      icon?: string;
+      target: string;
+    }>;
+    saveAsView?: boolean;
+    classicLayout?: Record<string, any>;
+    reset?: boolean;
+  }) {
+    return this.callTool("bkn_set_sidebar", {
+      workspace_id: options.workspaceId,
+      title: options.title,
+      template_id: options.templateId,
+      html: options.html,
+      css: options.css,
+      js: options.js,
+      prompt: options.prompt,
+      add_buttons: options.addButtons,
+      edits: options.edits,
+      header_actions: options.headerActions,
+      save_as_view: options.saveAsView,
+      classic_layout: options.classicLayout,
+      reset: options.reset,
+    });
+  }
+
+  async getWorkspaceRepo(options?: {
+    workspaceId?: string;
+    path?: string;
+    directory?: string;
+    includeContent?: boolean;
+    includeCompileCheck?: boolean;
+    limit?: number;
+  }) {
+    return this.callTool("bkn_workspace_get_repo", {
+      workspace_id: options?.workspaceId,
+      path: options?.path,
+      directory: options?.directory,
+      include_content: options?.includeContent,
+      include_compile_check: options?.includeCompileCheck,
+      limit: options?.limit,
+    });
+  }
+
+  async applyWorkspacePatch(options: {
+    workspaceId?: string;
+    operations?: Array<{
+      op: "write" | "patch" | "delete" | "install_package" | "remove_package";
+      path?: string;
+      content?: string;
+      find?: string;
+      replace?: string;
+      packageId?: string;
+    }>;
+    instruction?: string;
+    label?: string;
+    commitMessage?: string;
+    dryRun?: boolean;
+    rejectOnCompileError?: boolean;
+  }) {
+    return this.callTool("bkn_workspace_apply_patch", {
+      workspace_id: options.workspaceId,
+      operations: options.operations,
+      instruction: options.instruction,
+      label: options.label,
+      commit_message: options.commitMessage,
+      dry_run: options.dryRun,
+      reject_on_compile_error: options.rejectOnCompileError,
+    });
+  }
+
+  async validateWorkspaceRepo(options?: {
+    workspaceId?: string;
+    files?: Record<string, string>;
+    operations?: Array<{
+      op: "write" | "patch" | "delete" | "install_package" | "remove_package";
+      path?: string;
+      content?: string;
+      find?: string;
+      replace?: string;
+      packageId?: string;
+    }>;
+  }) {
+    return this.callTool("bkn_workspace_validate", {
+      workspace_id: options?.workspaceId,
+      files: options?.files,
+      operations: options?.operations,
+    });
+  }
+
+  async manageWorkspacePackages(options?: {
+    workspaceId?: string;
+    action?: "list" | "install" | "remove" | "create_local" | "add_font" | "remove_font";
+    packageId?: string;
+    fontId?: string;
+    content?: string;
+    query?: string;
+    category?: string;
+  }) {
+    return this.callTool("bkn_workspace_packages", {
+      workspace_id: options?.workspaceId,
+      action: options?.action,
+      package_id: options?.packageId,
+      font_id: options?.fontId,
+      content: options?.content,
+      query: options?.query,
+      category: options?.category,
+    });
+  }
+
+  async listWorkspaceSnapshots(options?: {
+    workspaceId?: string;
+    lkgOnly?: boolean;
+    includeFiles?: boolean;
+    limit?: number;
+  }) {
+    return this.callTool("bkn_workspace_list_snapshots", {
+      workspace_id: options?.workspaceId,
+      lkg_only: options?.lkgOnly,
+      include_files: options?.includeFiles,
+      limit: options?.limit,
+    });
+  }
+
+  async restoreWorkspaceSnapshot(options: {
+    workspaceId?: string;
+    snapshotId?: string;
+    restoreLkg?: boolean;
+    resetToStarter?: boolean;
+    workspaceName?: string;
+  }) {
+    return this.callTool("bkn_workspace_restore_snapshot", {
+      workspace_id: options.workspaceId,
+      snapshot_id: options.snapshotId,
+      restore_lkg: options.restoreLkg,
+      reset_to_starter: options.resetToStarter,
+      workspace_name: options.workspaceName,
     });
   }
 }

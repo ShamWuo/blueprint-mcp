@@ -1,6 +1,10 @@
 import { describe, it, expect, vi } from "vitest";
 import { handleMCPRequest, MCPRequest, MCPHandlerContext } from "../handler";
-import { MCP_PROTOCOL_VERSION, MCP_SERVER_INFO } from "../contract";
+import {
+  MCP_PROTOCOL_VERSION,
+  MCP_SERVER_INFO,
+  MCP_SERVER_INSTRUCTIONS,
+} from "../contract";
 import { MCP_TOOLS } from "../tools";
 
 describe("MCP Server Handler", () => {
@@ -33,6 +37,7 @@ describe("MCP Server Handler", () => {
         name: MCP_SERVER_INFO.name,
         version: MCP_SERVER_INFO.version,
       },
+      instructions: MCP_SERVER_INSTRUCTIONS,
     });
   });
 
@@ -112,7 +117,7 @@ describe("MCP Server Handler", () => {
     expect(response?.error?.message).toContain("Tool not found: unknown_nonexistent_tool");
   });
 
-  it("lists resources including workspace BKN graph export", async () => {
+  it("lists resources including workspace BKN graph export and SDK docs", async () => {
     const request: MCPRequest = {
       jsonrpc: "2.0",
       id: 8,
@@ -120,7 +125,51 @@ describe("MCP Server Handler", () => {
     };
 
     const response = await handleMCPRequest(request, defaultContext);
-    expect(response?.result?.resources[0]?.uri).toBe(`blueprint://workspace/test-workspace-uuid/bkn`);
+    const uris = (response?.result?.resources ?? []).map((r: any) => r.uri);
+    expect(uris).toContain(`blueprint://workspace/test-workspace-uuid/bkn`);
+    expect(uris).toContain("blueprint://docs/workspace-os-sdk");
+    expect(uris).toContain("blueprint://docs/pages-and-sidebars-sdk");
+    expect(uris).toContain("blueprint://docs/bkn-graph-guide");
+  });
+
+  it("reads documentation resources via resources/read and rejects unknown URIs", async () => {
+    const okRes = await handleMCPRequest(
+      {
+        jsonrpc: "2.0",
+        id: 81,
+        method: "resources/read",
+        params: { uri: "blueprint://docs/pages-and-sidebars-sdk" },
+      },
+      defaultContext
+    );
+    expect(okRes?.result?.contents?.[0]?.uri).toBe("blueprint://docs/pages-and-sidebars-sdk");
+    expect(okRes?.result?.contents?.[0]?.mimeType).toBe("text/markdown");
+    expect(okRes?.result?.contents?.[0]?.text).toContain("window.nexus");
+
+    const wsOsRes = await handleMCPRequest(
+      {
+        jsonrpc: "2.0",
+        id: 83,
+        method: "resources/read",
+        params: { uri: "blueprint://docs/workspace-os-sdk" },
+      },
+      defaultContext
+    );
+    expect(wsOsRes?.result?.contents?.[0]?.uri).toBe("blueprint://docs/workspace-os-sdk");
+    expect(wsOsRes?.result?.contents?.[0]?.mimeType).toBe("text/markdown");
+    expect(wsOsRes?.result?.contents?.[0]?.text).toContain("@blueprint-nexus/bkn");
+    expect(wsOsRes?.result?.contents?.[0]?.text).toContain("bkn_workspace_apply_patch");
+
+    const errRes = await handleMCPRequest(
+      {
+        jsonrpc: "2.0",
+        id: 82,
+        method: "resources/read",
+        params: { uri: "blueprint://docs/nonexistent" },
+      },
+      defaultContext
+    );
+    expect(errRes?.error?.code).toBe(-32602);
   });
 
   it("lists available MCP prompt templates", async () => {

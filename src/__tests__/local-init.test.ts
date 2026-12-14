@@ -194,4 +194,72 @@ describe("zero-config local init mode", () => {
     const payload = JSON.parse(queryResp.result.content[0].text);
     expect(payload.nodes.some((n: any) => n.name === "AGENTS.md")).toBe(true);
   });
+
+  it("indexes code imports, SQL migrations, idempotent AGENTS.md hook, and serves bkn_check_blast_radius with provisional quarantine", async () => {
+    await fs.mkdir(path.join(repoDir, "src"), { recursive: true });
+    await fs.writeFile(
+      path.join(repoDir, "src", "ledger.ts"),
+      "export function postEntry(amount: number) { return amount; }\n",
+      "utf8"
+    );
+    await fs.writeFile(
+      path.join(repoDir, "src", "billing.ts"),
+      "import { postEntry } from './ledger';\nexport function charge(n: number) { return postEntry(n); }\n",
+      "utf8"
+    );
+    await fs.mkdir(path.join(repoDir, "supabase", "migrations"), { recursive: true });
+    await fs.writeFile(
+      path.join(repoDir, "supabase", "migrations", "001_ledger.sql"),
+      "CREATE TABLE public.ledger_entries (id uuid primary key);\nALTER TABLE public.ledger_entries ENABLE ROW LEVEL SECURITY;\n",
+      "utf8"
+    );
+
+    const first = await initLocalWorkspace({ rootDir: repoDir });
+    expect(first.agentsHook?.updated).toBe(true);
+    expect(first.nodesCreated.some((n: any) => n.label === "File" && n.title === "src/billing.ts")).toBe(true);
+    expect(first.nodesCreated.some((n: any) => n.label === "Spec" && n.title === "001_ledger.sql")).toBe(true);
+    expect(first.edgesCreated.some((e: any) => e.type === "depends_on")).toBe(true);
+
+    // Re-running init must not duplicate the AGENTS.md blast-radius hook
+    const second = await initLocalWorkspace({ rootDir: repoDir });
+    expect(second.agentsHook?.updated).toBe(false);
+    expect(second.agentsHook?.reason).toBe("already_present");
+
+    const executors = createLocalStoreExecutors(path.join(repoDir, ".bkn"));
+    const ledgerNode = first.nodesCreated.find((n: any) => n.label === "File" && n.title === "src/ledger.ts");
+    expect(ledgerNode).toBeDefined();
+
+    // Add one ratified Rule and one quarantined provisional Rule linked to src/ledger.ts
+    await executors.bkn_create_node(null, {
+      name: "Ledger Immutability Rule",
+      label: "Rule",
+      description: "Never mutate posted ledger rows in place.",
+    });
+    await executors.bkn_link_nodes(null, {
+      source_name: "Ledger Immutability Rule",
+      target_id: ledgerNode.key,
+      relationship_type: "governs",
+    });
+    await executors.bkn_create_node(null, {
+      name: "Unratified Agent Proposal",
+      label: "Rule",
+      description: "Draft rule proposed by an autonomous agent.",
+      metadata: { is_provisional: true },
+    });
+    await executors.bkn_link_nodes(null, {
+      source_name: "Unratified Agent Proposal",
+      target_id: ledgerNode.key,
+      relationship_type: "governs",
+    });
+
+    const blast = await executors.bkn_check_blast_radius(null, {
+      target: "src/ledger.ts",
+      max_hops: 2,
+    });
+    expect(blast.success).toBe(true);
+    expect(blast.impacted_nodes.some((n: any) => n.name === "src/billing.ts")).toBe(true);
+    expect(blast.governing_rules.some((n: any) => n.name === "Ledger Immutability Rule")).toBe(true);
+    expect(blast.governing_rules.some((n: any) => n.name === "Unratified Agent Proposal")).toBe(false);
+    expect(blast.quarantined_provisional_count).toBe(1);
+  });
 });

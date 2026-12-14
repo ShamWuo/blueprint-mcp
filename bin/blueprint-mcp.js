@@ -96,7 +96,8 @@ const server = new Server(
     capabilities: {
       resources: {},
       tools: {}
-    }
+    },
+    ...(CONTRACT.instructions ? { instructions: CONTRACT.instructions } : {})
   }
 );
 
@@ -149,7 +150,13 @@ server.setRequestHandler(ListResourcesRequestSchema, async () => {
         name: "Daily session logs (notes.md)",
         mimeType: "text/markdown",
         description: "Daily session decisions log."
-      }
+      },
+      ...((CONTRACT.resources || []).map(({ uri, name, description, mimeType }) => ({
+        uri,
+        name,
+        description,
+        mimeType
+      })))
     ]
   };
 });
@@ -191,6 +198,12 @@ server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
       const hp = await getHotPath();
       return {
         contents: [{ uri, text: hp.identity, mimeType: "text/markdown" }]
+      };
+    }
+    const docResource = (CONTRACT.resources || []).find((r) => r.uri === uri);
+    if (docResource) {
+      return {
+        contents: [{ uri: docResource.uri, text: docResource.text, mimeType: docResource.mimeType }]
       };
     }
   } catch (err) {

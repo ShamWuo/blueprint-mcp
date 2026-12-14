@@ -1,4 +1,17 @@
 import { MCP_TOOLS, type MCPToolDefinition } from "./tools";
+import {
+  MCP_SERVER_INSTRUCTIONS,
+  MCP_DOC_RESOURCES,
+  findMcpDocResource,
+  type MCPDocResource,
+} from "./docs";
+
+export {
+  MCP_SERVER_INSTRUCTIONS,
+  MCP_DOC_RESOURCES,
+  findMcpDocResource,
+  type MCPDocResource,
+};
 
 /**
  * The MCP contract, in one place.
@@ -28,7 +41,7 @@ import { MCP_TOOLS, type MCPToolDefinition } from "./tools";
  */
 export const MCP_SERVER_INFO = {
   name: "blueprint-nexus-mcp",
-  version: "0.1.0",
+  version: "0.2.1",
 } as const;
 
 /** Protocol revision the hosted handler answers with. */
@@ -71,6 +84,20 @@ export interface MCPExecutorMap {
   executeDisconnectFolder: (params: any) => Promise<any>;
   executeListFolders: (params: any) => Promise<any>;
   executeSyncFolder: (params: any) => Promise<any>;
+  executeCreatePage: (params: any) => Promise<any>;
+  executeListPages: (params: any) => Promise<any>;
+  executeUpdatePage: (params: any) => Promise<any>;
+  executeDeletePage: (params: any) => Promise<any>;
+  executePreviewPage: (params: any) => Promise<any>;
+  executeGetSidebar: (params: any) => Promise<any>;
+  executeSetSidebar: (params: any) => Promise<any>;
+  executeCheckBlastRadius: (params: any) => Promise<any>;
+  executeWorkspaceGetRepo: (params: any) => Promise<any>;
+  executeWorkspaceApplyPatch: (params: any) => Promise<any>;
+  executeWorkspaceValidate: (params: any) => Promise<any>;
+  executeWorkspacePackages: (params: any) => Promise<any>;
+  executeWorkspaceListSnapshots: (params: any) => Promise<any>;
+  executeWorkspaceRestoreSnapshot: (params: any) => Promise<any>;
 }
 
 export type MCPExecutorKey = keyof MCPExecutorMap;
@@ -111,6 +138,20 @@ export const MCP_TOOL_EXECUTORS: Record<string, MCPExecutorKey> = {
   bkn_disconnect_folder: "executeDisconnectFolder",
   bkn_list_folders: "executeListFolders",
   bkn_sync_folder: "executeSyncFolder",
+  bkn_create_page: "executeCreatePage",
+  bkn_list_pages: "executeListPages",
+  bkn_update_page: "executeUpdatePage",
+  bkn_delete_page: "executeDeletePage",
+  bkn_preview_page: "executePreviewPage",
+  bkn_get_sidebar: "executeGetSidebar",
+  bkn_set_sidebar: "executeSetSidebar",
+  bkn_check_blast_radius: "executeCheckBlastRadius",
+  bkn_workspace_get_repo: "executeWorkspaceGetRepo",
+  bkn_workspace_apply_patch: "executeWorkspaceApplyPatch",
+  bkn_workspace_validate: "executeWorkspaceValidate",
+  bkn_workspace_packages: "executeWorkspacePackages",
+  bkn_workspace_list_snapshots: "executeWorkspaceListSnapshots",
+  bkn_workspace_restore_snapshot: "executeWorkspaceRestoreSnapshot",
 };
 
 /**
@@ -134,6 +175,8 @@ export const MCP_REPO_LOCAL_TOOL_NAMES = [
   "log_decision",
   "update_knowledge",
   "submit_proposal",
+  "bkn_workspace_init_local",
+  "bkn_workspace_sync_local",
 ] as const;
 
 /**
@@ -202,6 +245,103 @@ export const MCP_TOOL_RESULT_KEYS: Record<string, readonly string[]> = {
   bkn_disconnect_folder: ["success", "folder_path", "disconnected", "message"],
   bkn_list_folders: ["success", "count", "folders"],
   bkn_sync_folder: ["success", "folder_path", "workspace_id", "dry_run", "total_scanned", "synced_count", "skipped_count", "failed_count"],
+  bkn_create_page: ["success", "page_id", "title", "render_mode", "view_kind", "workspace_id", "manifest", "message"],
+  bkn_list_pages: ["success", "workspace_id", "pages", "count"],
+  bkn_update_page: ["success", "page_id", "title", "render_mode", "view_kind", "workspace_id", "manifest", "message"],
+  bkn_delete_page: ["success", "page_id", "title", "workspace_id", "message"],
+  bkn_preview_page: [
+    "success",
+    "page_id",
+    "title",
+    "workspace_id",
+    "packages",
+    "fonts",
+    "guardrail_error",
+    "static_design_issues",
+    "static_design_warnings",
+    "interactivity_errors",
+    "interactivity_warnings",
+    "visual_capture_available",
+  ],
+  bkn_get_sidebar: ["success", "workspace_id", "is_custom", "sidebar", "available_templates", "message"],
+  bkn_set_sidebar: ["success", "workspace_id", "is_custom", "sidebar", "view_id", "message"],
+  bkn_check_blast_radius: [
+    "success",
+    "target",
+    "matched_nodes",
+    "impacted_nodes",
+    "governing_rules",
+    "active_decisions",
+    "superseded_decisions",
+    "quarantined_provisional_count",
+    "hop_count",
+    "duration_ms",
+  ],
+  bkn_workspace_get_repo: [
+    "success",
+    "workspace_id",
+    "seeded",
+    "entry",
+    "package_json",
+    "file_count",
+    "files",
+  ],
+  bkn_workspace_apply_patch: [
+    "success",
+    "workspace_id",
+    "dry_run",
+    "persisted",
+    "touched_paths",
+    "deleted_paths",
+    "file_count",
+    "compiled_ok",
+    "diagnostics",
+    "snapshot_id",
+    "message",
+  ],
+  bkn_workspace_validate: [
+    "success",
+    "workspace_id",
+    "compiled_ok",
+    "entry_module",
+    "file_count",
+    "error_count",
+    "warning_count",
+    "diagnostics",
+    "packages",
+    "fonts",
+    "aliases",
+    "compile_ms",
+  ],
+  bkn_workspace_packages: [
+    "success",
+    "workspace_id",
+    "action",
+    "kernel_packages",
+    "local_packages",
+    "installed_packages",
+    "installed_fonts",
+    "catalog",
+    "font_catalog",
+    "message",
+  ],
+  bkn_workspace_list_snapshots: [
+    "success",
+    "workspace_id",
+    "count",
+    "lkg_snapshot_id",
+    "snapshots",
+  ],
+  bkn_workspace_restore_snapshot: [
+    "success",
+    "workspace_id",
+    "restored_snapshot_id",
+    "restored_label",
+    "file_count",
+    "removed_count",
+    "compiled_ok",
+    "message",
+  ],
 };
 
 /** Missing required keys for `tool`, or an empty array when the result conforms. */

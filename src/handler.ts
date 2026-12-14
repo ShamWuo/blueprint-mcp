@@ -1,9 +1,12 @@
 import {
   MCP_ADVERTISED_TOOLS,
+  MCP_DOC_RESOURCES,
   MCP_EXTRA_TOOL_EXECUTORS,
   MCP_PROTOCOL_VERSION,
   MCP_SERVER_INFO,
+  MCP_SERVER_INSTRUCTIONS,
   MCP_TOOL_EXECUTORS,
+  findMcpDocResource,
   type MCPExecutorKey,
   type MCPExecutorMap,
 } from "./contract";
@@ -112,7 +115,8 @@ export async function handleMCPRequest(
             serverInfo: {
               name: MCP_SERVER_INFO.name,
               version: MCP_SERVER_INFO.version
-            }
+            },
+            instructions: MCP_SERVER_INSTRUCTIONS
           }
         };
 
@@ -180,6 +184,21 @@ export async function handleMCPRequest(
         }
 
         const toolResult = await executor(args);
+        if (
+          toolResult &&
+          typeof toolResult === "object" &&
+          Array.isArray((toolResult as { __mcpContent?: unknown }).__mcpContent)
+        ) {
+          const blocks = (toolResult as { __mcpContent: Array<Record<string, unknown>> }).__mcpContent;
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: {
+              content: blocks,
+              isError: false,
+            },
+          };
+        }
         const sanitizedResult =
           typeof toolResult === "string"
             ? toolResult
@@ -214,10 +233,54 @@ export async function handleMCPRequest(
                 name: "Workspace Knowledge Network",
                 description: "Complete graph export of workspace entities, relationships, and knowledge nodes.",
                 mimeType: "application/json"
-              }
+              },
+              ...MCP_DOC_RESOURCES.map(({ uri, name, description, mimeType }) => ({
+                uri,
+                name,
+                description,
+                mimeType
+              }))
             ]
           }
         };
+
+      case "resources/read": {
+        const uri = params?.uri;
+        if (!uri || typeof uri !== "string") {
+          return {
+            jsonrpc: "2.0",
+            id,
+            error: {
+              code: -32602,
+              message: "Resource URI is required and must be a string"
+            }
+          };
+        }
+        const doc = findMcpDocResource(uri);
+        if (doc) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: {
+              contents: [
+                {
+                  uri: doc.uri,
+                  mimeType: doc.mimeType,
+                  text: doc.text
+                }
+              ]
+            }
+          };
+        }
+        return {
+          jsonrpc: "2.0",
+          id,
+          error: {
+            code: -32602,
+            message: `Resource not found: ${uri}`
+          }
+        };
+      }
 
       case "prompts/list":
         return {

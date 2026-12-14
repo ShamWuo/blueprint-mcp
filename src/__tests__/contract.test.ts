@@ -6,6 +6,7 @@ import {
   MCP_PROTOCOL_VERSION,
   MCP_REPO_LOCAL_TOOL_NAMES,
   MCP_SERVER_INFO,
+  MCP_SERVER_INSTRUCTIONS,
   MCP_TOOL_EXECUTORS,
 } from "../contract";
 import { handleMCPRequest } from "../handler";
@@ -39,6 +40,7 @@ describe("server identity", () => {
       protocolVersion: MCP_PROTOCOL_VERSION,
       capabilities: { tools: {}, resources: {}, prompts: {} },
       serverInfo: { name: MCP_SERVER_INFO.name, version: MCP_SERVER_INFO.version },
+      instructions: MCP_SERVER_INSTRUCTIONS,
     });
   });
 
@@ -52,7 +54,17 @@ describe("server identity", () => {
 describe("advertised tool set", () => {
   it("advertises every tool exactly once", () => {
     expect(new Set(advertisedNames).size).toBe(advertisedNames.length);
-    expect(advertisedNames).toHaveLength(30);
+    expect(advertisedNames).toHaveLength(44);
+  });
+
+  it("declares all four boolean MCP annotation hints on every advertised tool", () => {
+    for (const tool of MCP_ADVERTISED_TOOLS) {
+      expect(tool.annotations, `${tool.name} must declare annotations`).toBeDefined();
+      expect(typeof tool.annotations.readOnlyHint, `${tool.name}.readOnlyHint`).toBe("boolean");
+      expect(typeof tool.annotations.destructiveHint, `${tool.name}.destructiveHint`).toBe("boolean");
+      expect(typeof tool.annotations.idempotentHint, `${tool.name}.idempotentHint`).toBe("boolean");
+      expect(typeof tool.annotations.openWorldHint, `${tool.name}.openWorldHint`).toBe("boolean");
+    }
   });
 
   it("gives every advertised tool an executor", () => {
