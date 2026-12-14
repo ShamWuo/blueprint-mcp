@@ -1,5 +1,7 @@
 # @blueprint-nexus/mcp-server
 
+[![Glama MCP Server](https://glama.ai/mcp/servers/ShamWuo/blueprint-mcp/badge)](https://glama.ai/mcp/servers/ShamWuo/blueprint-mcp)
+
 **Persistent architectural memory and invariant verification for AI coding agents.**
 
 Stop AI coding agents from forgetting repo rules, duplicating logic, or breaking architectural decisions across sessions. Connect **Cursor, Claude Code, Antigravity, Windsurf, or Claude Desktop** to your [Blueprint Nexus](https://www.bluesc.org) knowledge graph to query architectural decisions, sync local codebases, and verify invariants before code lands.
@@ -157,10 +159,9 @@ await client.ingestContent("# Meeting notes\n- Decision: adopt Postgres RLS");
 
 ## Registries
 
-This server is submitted to the MCP directories (see `PUBLISH.md` for the checklist):
-
-- **PulseMCP / mcp.so / Glama**: search "Blueprint Nexus" once listed
-- **Smithery**: `npx -y @smithery/cli install @blueprint-nexus/mcp-server` after the Smithery listing is live
+- **Official MCP Registry**: `org.bluesc/blueprint-nexus-mcp` (`https://registry.modelcontextprotocol.io/v0/servers?search=org.bluesc/blueprint-nexus-mcp`)
+- **Glama**: [View `@blueprint-nexus/mcp-server` on Glama](https://glama.ai/mcp/servers/ShamWuo/blueprint-mcp) — browse all 44 tools, inspect the server quality score, or test it online with [MCP Inspector](https://glama.ai/mcp/inspector) before installing.
+- **LobeHub**: [shamwuo-blueprint-mcp](https://lobehub.com/mcp/shamwuo-blueprint-mcp)
 
 Works with: **Claude Desktop, Cursor, Windsurf, Cline, Devin, and any MCP-compatible agent.**
 
